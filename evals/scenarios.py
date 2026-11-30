@@ -24,7 +24,7 @@ class Scenario:
     inject: list[list[str]]
     revert: list[list[str]]
     components: tuple[str, ...]
-    category: CauseCategory
+    categories: tuple[CauseCategory, ...]
 
 
 def psql(statement: str) -> list[str]:
@@ -39,7 +39,7 @@ SCENARIOS = [
         inject=[[*SHORTENER, "scale", "deploy/api-blue", "--replicas=0"]],
         revert=[[*SHORTENER, "scale", "deploy/api-blue", "--replicas=2"]],
         components=("api",),
-        category=CauseCategory.MISCONFIGURATION,
+        categories=(CauseCategory.MISCONFIGURATION,),
     ),
     Scenario(
         id="postgres-down",
@@ -48,7 +48,7 @@ SCENARIOS = [
         inject=[[*SHORTENER, "scale", "statefulset/postgres", "--replicas=0"]],
         revert=[[*SHORTENER, "scale", "statefulset/postgres", "--replicas=1"]],
         components=("postgres",),
-        category=CauseCategory.DEPENDENCY_FAILURE,
+        categories=(CauseCategory.DEPENDENCY_FAILURE, CauseCategory.MISCONFIGURATION),
     ),
     Scenario(
         id="db-rejects-inserts",
@@ -57,7 +57,7 @@ SCENARIOS = [
         inject=[psql("ALTER TABLE links ADD CONSTRAINT reject_inserts CHECK (false) NOT VALID")],
         revert=[psql("ALTER TABLE links DROP CONSTRAINT reject_inserts")],
         components=("postgres",),
-        category=CauseCategory.MISCONFIGURATION,
+        categories=(CauseCategory.MISCONFIGURATION,),
     ),
     Scenario(
         id="api-cpu-overload",
@@ -85,6 +85,6 @@ SCENARIOS = [
         ],
         revert=[[*SHORTENER, "delete", "pod", LOADGEN, "--ignore-not-found"]],
         components=("api",),
-        category=CauseCategory.OVERLOAD,
+        categories=(CauseCategory.OVERLOAD,),
     ),
 ]

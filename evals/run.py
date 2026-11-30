@@ -56,7 +56,7 @@ class Agent:
                 group, triage, session, traced.config
             )
         correct = rca_correct(investigation.report, scenario)
-        expected = f"{'|'.join(scenario.components)} / {scenario.category}"
+        expected = f"{'|'.join(scenario.components)} / {'|'.join(scenario.categories)}"
         self.tracing.score(traced.trace_id, "rca_correct", correct, f"expected {expected}")
         trial = Trial(
             scenario=scenario.id,

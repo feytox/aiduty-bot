@@ -37,3 +37,13 @@ def test_summary_counts_per_scenario_and_threshold() -> None:
     assert summary.rca_accuracy == pytest.approx(2 / 4)
     assert not summary.passed
     assert summary.mean_cost_rub == pytest.approx(0.15)
+
+
+@pytest.mark.parametrize(
+    ("category", "expected"),
+    [("dependency_failure", True), ("misconfiguration", True), ("overload", False)],
+)
+def test_postgres_down_accepts_both_readings(category: str, expected: bool) -> None:
+    postgres_down = next(s for s in SCENARIOS if s.id == "postgres-down")
+    report = Report.model_validate({**REPORT, "component": "postgres", "cause_category": category})
+    assert rca_correct(report, postgres_down) is expected

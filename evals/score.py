@@ -14,7 +14,7 @@ ACTIONABLE = {Verdict.QUICK_FIX, Verdict.NEEDS_HUMAN}
 
 def rca_correct(report: Report, scenario: Scenario) -> bool:
     component = report.component.strip().lower()
-    return report.cause_category == scenario.category and any(
+    return report.cause_category in scenario.categories and any(
         component == name or component.startswith(f"{name}-") for name in scenario.components
     )
 
