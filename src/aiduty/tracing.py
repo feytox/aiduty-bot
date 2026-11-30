@@ -55,6 +55,16 @@ class Tracing:
             return url.replace(self.internal_url, self.public_url, 1)
         return url
 
+    def score(self, trace_id: str | None, name: str, value: bool, comment: str = "") -> None:
+        if self.enabled and trace_id:
+            get_client().create_score(
+                name=name,
+                value=float(value),
+                trace_id=trace_id,
+                data_type="BOOLEAN",
+                comment=comment,
+            )
+
     def flush(self) -> None:
         if self.enabled:
             get_client().flush()

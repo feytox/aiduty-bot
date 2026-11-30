@@ -1,4 +1,4 @@
-.PHONY: up down logs fmt lint test stand stand-cluster stand-images stand-down
+.PHONY: up down logs fmt lint test eval eval-stand stand stand-cluster stand-images stand-down
 
 GENERATED := LANGFUSE_USER_PASSWORD POSTGRES_PASSWORD CLICKHOUSE_PASSWORD MINIO_PASSWORD \
 	REDIS_PASSWORD LANGFUSE_SALT LANGFUSE_ENCRYPTION_KEY LANGFUSE_NEXTAUTH_SECRET ALERTMANAGER_TOKEN
@@ -23,6 +23,14 @@ down:
 
 logs:
 	docker compose logs -f agent
+
+eval: $(AGENT_KUBECONFIG)
+	docker compose stop agent
+	uv run python -m evals.run --runs 3
+
+eval-stand:
+	docker compose stop agent
+	uv run python -m evals.run --stand-only
 
 stand: .env stand-images
 	$(KUBECTL) apply -f stand/k8s/

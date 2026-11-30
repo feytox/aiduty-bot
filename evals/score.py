@@ -1,0 +1,73 @@
+from collections import defaultdict
+from collections.abc import Sequence
+from dataclasses import dataclass
+from statistics import mean
+
+from aiduty.investigation import Report
+from aiduty.triage import Verdict
+
+from .scenarios import Scenario
+
+THRESHOLD = 0.7
+ACTIONABLE = {Verdict.QUICK_FIX, Verdict.NEEDS_HUMAN}
+
+
+def rca_correct(report: Report, scenario: Scenario) -> bool:
+    component = report.component.strip().lower()
+    return report.cause_category == scenario.category and any(
+        component == name or component.startswith(f"{name}-") for name in scenario.components
+    )
+
+
+@dataclass(frozen=True)
+class Trial:
+    scenario: str
+    rca_correct: bool
+    triage_actionable: bool
+    completed: bool
+    model_calls: int
+    cost_rub: float
+
+
+@dataclass(frozen=True)
+class Summary:
+    trials: int
+    rca_accuracy: float
+    triage_actionable_rate: float
+    completion_rate: float
+    mean_model_calls: float
+    mean_cost_rub: float
+    per_scenario: dict[str, tuple[int, int]]
+
+    @property
+    def passed(self) -> bool:
+        return self.rca_accuracy >= THRESHOLD
+
+    def lines(self) -> list[str]:
+        rows = [f"{name}: {ok}/{total}" for name, (ok, total) in sorted(self.per_scenario.items())]
+        verdict = "PASS" if self.passed else "FAIL"
+        return [
+            *rows,
+            f"rca_accuracy={self.rca_accuracy:.2f} (threshold {THRESHOLD}, {verdict})",
+            f"triage_actionable_rate={self.triage_actionable_rate:.2f}",
+            f"completion_rate={self.completion_rate:.2f}",
+            f"mean_model_calls={self.mean_model_calls:.1f}",
+            f"mean_cost_rub={self.mean_cost_rub:.3f}",
+        ]
+
+
+def summarize(trials: Sequence[Trial]) -> Summary:
+    if not trials:
+        raise ValueError("no trials to summarize")
+    per_scenario: dict[str, list[bool]] = defaultdict(list)
+    for trial in trials:
+        per_scenario[trial.scenario].append(trial.rca_correct)
+    return Summary(
+        trials=len(trials),
+        rca_accuracy=mean(trial.rca_correct for trial in trials),
+        triage_actionable_rate=mean(trial.triage_actionable for trial in trials),
+        completion_rate=mean(trial.completed for trial in trials),
+        mean_model_calls=mean(trial.model_calls for trial in trials),
+        mean_cost_rub=mean(trial.cost_rub for trial in trials),
+        per_scenario={name: (sum(oks), len(oks)) for name, oks in per_scenario.items()},
+    )
