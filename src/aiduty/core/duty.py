@@ -111,6 +111,9 @@ class DutyDesk:
         if incident is None:
             log.info("resolved notification without an open incident: %s", group.group_key)
             return
+        if incident.chat_thread is None:
+            log.info("incident %s: resolved before it reached the chat", incident.id)
+            return
         await self._chat.resolved(incident)
 
     @staticmethod

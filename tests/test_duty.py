@@ -93,6 +93,14 @@ async def test_resolved_notification_closes_the_incident() -> None:
     assert chat.kinds == ["announce", "resolved"]
 
 
+async def test_incident_that_never_reached_the_chat_resolves_quietly() -> None:
+    desk, store, chat = make_desk([])
+    incident, _ = await store.record_firing(group())
+    await desk.handle(group(status="resolved"))
+    assert store.incidents[incident.id].status == "resolved"
+    assert chat.kinds == []
+
+
 async def test_investigation_runs_once_at_a_time() -> None:
     desk, store, chat = make_desk([triage_reply("needs_human")])
     await desk.handle(group())
