@@ -21,7 +21,7 @@ def create_model(settings: AgentSettings, role: ModelRole) -> BaseChatModel:
         base_url=settings.llm_base_url,
         timeout=settings.llm_timeout_seconds,
         max_tokens=MAX_REPLY_TOKENS,
-        max_retries=2,
+        max_retries=settings.llm_max_retries,
     )
 
 
