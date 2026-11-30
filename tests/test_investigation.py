@@ -1,10 +1,15 @@
+from typing import Any
+
 from langchain.agents.middleware import ShellToolMiddleware
-from langchain_core.messages import ToolMessage
+from langchain_core.language_models import LanguageModelInput
+from langchain_core.messages import BaseMessage, ToolMessage
+from langchain_core.runnables import Runnable
+from pydantic import Field
 
 from aiduty.core.alerts import AlertGroup
 from aiduty.core.investigation import SHELL_TOOL, CauseCategory, Investigator
 
-from .support import scripted, tool_call
+from .support import ScriptedChatModel, scripted, tool_call
 
 REPORT = {
     "component": "api-blue",
@@ -58,3 +63,24 @@ async def test_stops_at_model_call_limit(firing_group: AlertGroup) -> None:
     assert not investigation.completed
     assert investigation.report.cause_category == CauseCategory.UNKNOWN
     assert shell_calls(investigation.messages) == ["true"]
+
+
+class ToolRecordingModel(ScriptedChatModel):
+    bound_tools: list[list[str]] = Field(default_factory=list)
+
+    def bind_tools(self, tools: Any, **kwargs: Any) -> Runnable[LanguageModelInput, BaseMessage]:
+        self.bound_tools.append([tool.name for tool in tools])
+        return super().bind_tools(tools, **kwargs)
+
+
+async def test_last_call_can_only_write_the_report(firing_group: AlertGroup) -> None:
+    model = ToolRecordingModel(
+        messages=iter(
+            [tool_call(SHELL_TOOL, "c1", command="true"), tool_call("Report", "c2", **REPORT)]
+        )
+    )
+    investigation = await Investigator(model, local_shell(), model_calls=2).investigate(
+        firing_group, None, "thread"
+    )
+    assert investigation.completed
+    assert model.bound_tools == [[SHELL_TOOL, "Report"], ["Report"]]
