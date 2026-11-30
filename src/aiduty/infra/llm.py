@@ -7,7 +7,8 @@ from langchain_core.messages import AIMessage
 from langchain_core.outputs import ChatGeneration, LLMResult
 from langchain_openai import ChatOpenAI
 
-from .config import AgentSettings
+from aiduty.config import AgentSettings
+from aiduty.core.telemetry import Usage
 
 ModelRole = Literal["cheap", "strong"]
 MAX_REPLY_TOKENS = 4096
@@ -25,33 +26,9 @@ def create_model(settings: AgentSettings, role: ModelRole) -> BaseChatModel:
     )
 
 
-@dataclass
-class Usage:
-    model_calls: int = 0
-    input_tokens: int = 0
-    output_tokens: int = 0
-    cost_rub: float = 0.0
-    unpriced_calls: int = 0
-
-    def add(self, reply: AIMessage) -> None:
-        self.model_calls += 1
-        tokens = reply.usage_metadata or {}
-        self.input_tokens += tokens.get("input_tokens", 0)
-        self.output_tokens += tokens.get("output_tokens", 0)
-        cost = reply.response_metadata.get("token_usage", {}).get("cost_rub")
-        if cost is None:
-            self.unpriced_calls += 1
-        else:
-            self.cost_rub += float(cost)
-
-    def as_dict(self) -> dict[str, Any]:
-        return {
-            "model_calls": self.model_calls,
-            "input_tokens": self.input_tokens,
-            "output_tokens": self.output_tokens,
-            "cost_rub": round(self.cost_rub, 4),
-            "unpriced_calls": self.unpriced_calls,
-        }
+def cost_rub(reply: AIMessage) -> float | None:
+    cost = reply.response_metadata.get("token_usage", {}).get("cost_rub")
+    return None if cost is None else float(cost)
 
 
 @dataclass
@@ -64,4 +41,10 @@ class UsageMeter(BaseCallbackHandler):
                 if isinstance(generation, ChatGeneration) and isinstance(
                     generation.message, AIMessage
                 ):
-                    self.usage.add(generation.message)
+                    self._record(generation.message)
+
+    def _record(self, reply: AIMessage) -> None:
+        tokens = reply.usage_metadata or {}
+        self.usage.add(
+            tokens.get("input_tokens", 0), tokens.get("output_tokens", 0), cost_rub(reply)
+        )

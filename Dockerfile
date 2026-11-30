@@ -22,4 +22,4 @@ ENV PATH="/app/.venv/bin:$PATH"
 RUN useradd --create-home app
 USER app
 
-CMD ["uvicorn", "aiduty.api:app", "--host", "0.0.0.0", "--port", "8000"]
+CMD ["uvicorn", "aiduty.main:app", "--host", "0.0.0.0", "--port", "8000"]

@@ -1,7 +1,9 @@
-from collections.abc import Iterable
+import asyncio
+from collections.abc import AsyncIterator, Iterable
+from contextlib import asynccontextmanager
 from uuid import UUID
 
-from aiogram import Bot, F, Router
+from aiogram import Bot, Dispatcher, F, Router
 from aiogram.filters.callback_data import CallbackData
 from aiogram.types import (
     CallbackQuery,
@@ -21,11 +23,12 @@ from aiogram.utils.formatting import (
     as_marked_list,
 )
 
-from .alerts import AlertGroup
-from .duty import DutyDesk, RunInfo
-from .incidents import Incident
-from .investigation import CauseCategory, Investigation
-from .triage import Verdict
+from aiduty.core.alerts import AlertGroup
+from aiduty.core.duty import DutyDesk
+from aiduty.core.incidents import Incident
+from aiduty.core.investigation import CauseCategory, Investigation
+from aiduty.core.telemetry import RunInfo
+from aiduty.core.triage import Verdict
 
 TOPIC_NAME_LIMIT = 128
 TOPIC_COLORS = {"critical": 16478047, "warning": 16766590}
@@ -192,3 +195,17 @@ def build_router(desk: DutyDesk, chat_id: int, allowed_user_ids: frozenset[int])
             await query.message.edit_reply_markup(reply_markup=started_keyboard())
 
     return router
+
+
+@asynccontextmanager
+async def polling(
+    bot: Bot, desk: DutyDesk, chat_id: int, allowed_user_ids: frozenset[int]
+) -> AsyncIterator[None]:
+    dispatcher = Dispatcher()
+    dispatcher.include_router(build_router(desk, chat_id, allowed_user_ids))
+    task = asyncio.create_task(dispatcher.start_polling(bot, handle_signals=False))
+    try:
+        yield
+    finally:
+        await dispatcher.stop_polling()
+        await task

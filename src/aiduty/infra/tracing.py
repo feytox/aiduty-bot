@@ -7,8 +7,10 @@ from langchain_core.runnables import RunnableConfig
 from langfuse import get_client, propagate_attributes
 from langfuse.langchain import CallbackHandler
 
-from .config import AgentSettings
-from .llm import Usage, UsageMeter
+from aiduty.config import AgentSettings
+from aiduty.core.telemetry import Usage
+
+from .llm import UsageMeter
 
 
 @dataclass

@@ -1,6 +1,4 @@
-from datetime import datetime
-from enum import StrEnum
-from typing import Any, Protocol
+from typing import Any
 from uuid import UUID, uuid4
 
 from psycopg.rows import dict_row
@@ -8,9 +6,10 @@ from psycopg.types.json import Jsonb
 from psycopg_pool import AsyncConnectionPool
 from pydantic import BaseModel
 
-from .alerts import AlertGroup, Status
-from .investigation import Report
-from .triage import OpenIncident, Triage
+from aiduty.core.alerts import AlertGroup
+from aiduty.core.incidents import Incident, InvestigationState
+from aiduty.core.investigation import Report
+from aiduty.core.triage import Triage
 
 SCHEMA = (
     """
@@ -32,53 +31,6 @@ SCHEMA = (
         ON incidents (group_key) WHERE status = 'firing'
     """,
 )
-
-
-class InvestigationState(StrEnum):
-    NONE = "none"
-    RUNNING = "running"
-    DONE = "done"
-    FAILED = "failed"
-
-
-class Incident(BaseModel):
-    id: UUID
-    status: Status
-    group: AlertGroup
-    triage: Triage | None = None
-    report: Report | None = None
-    investigation: InvestigationState = InvestigationState.NONE
-    chat_thread: str | None = None
-    created_at: datetime | None = None
-
-    @property
-    def title(self) -> str:
-        return self.group.title
-
-    def as_open(self) -> OpenIncident:
-        return OpenIncident(
-            id=str(self.id),
-            title=self.title,
-            summary=self.triage.summary if self.triage else "",
-        )
-
-
-class IncidentStore(Protocol):
-    async def record_firing(self, group: AlertGroup) -> tuple[Incident, bool]: ...
-
-    async def resolve(self, group: AlertGroup) -> Incident | None: ...
-
-    async def get(self, incident_id: UUID) -> Incident | None: ...
-
-    async def open_incidents(self) -> list[Incident]: ...
-
-    async def save_triage(self, incident_id: UUID, triage: Triage) -> None: ...
-
-    async def save_chat_thread(self, incident_id: UUID, thread: str) -> None: ...
-
-    async def start_investigation(self, incident_id: UUID) -> Incident | None: ...
-
-    async def finish_investigation(self, incident_id: UUID, report: Report | None) -> None: ...
 
 
 def _incident(row: dict[str, Any]) -> Incident:

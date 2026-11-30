@@ -1,8 +1,8 @@
 from langchain.agents.middleware import ShellToolMiddleware
 from langchain_core.messages import ToolMessage
 
-from aiduty.alerts import AlertGroup
-from aiduty.investigation import SHELL_TOOL, CauseCategory, Investigator
+from aiduty.core.alerts import AlertGroup
+from aiduty.core.investigation import SHELL_TOOL, CauseCategory, Investigator
 
 from .support import scripted, tool_call
 

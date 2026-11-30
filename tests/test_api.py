@@ -1,14 +1,18 @@
 from collections.abc import Iterator
 
 import pytest
+from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from aiduty.alerts import AlertGroup
-from aiduty.api import app
+from aiduty.adapters.http import router
+from aiduty.core.alerts import AlertGroup
 
 from .support import alertmanager_payload
 
 TOKEN = "test-token"
+
+app = FastAPI()
+app.include_router(router)
 
 
 class SubmittedGroups(list[AlertGroup]):

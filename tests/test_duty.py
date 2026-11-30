@@ -1,12 +1,12 @@
 from langchain.agents.middleware import ShellToolMiddleware
 from langchain_core.messages import AIMessage
 
-from aiduty.alerts import AlertGroup
-from aiduty.duty import DutyDesk
-from aiduty.incidents import InvestigationState
-from aiduty.investigation import SHELL_TOOL, Investigator
-from aiduty.tracing import Tracing
-from aiduty.triage import Triager, Verdict
+from aiduty.core.alerts import AlertGroup
+from aiduty.core.duty import DutyDesk
+from aiduty.core.incidents import InvestigationState
+from aiduty.core.investigation import SHELL_TOOL, Investigator
+from aiduty.core.triage import Triager, Verdict
+from aiduty.infra.tracing import Tracing
 
 from .fakes import MemoryIncidentStore, RecordingChat
 from .support import alertmanager_payload, scripted, tool_call

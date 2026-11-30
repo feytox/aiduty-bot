@@ -5,10 +5,11 @@ import pytest
 from psycopg.rows import dict_row
 from psycopg_pool import AsyncConnectionPool
 
-from aiduty.alerts import AlertGroup
-from aiduty.incidents import InvestigationState, PostgresIncidentStore
-from aiduty.investigation import Report
-from aiduty.triage import Triage, Verdict
+from aiduty.core.alerts import AlertGroup
+from aiduty.core.incidents import InvestigationState
+from aiduty.core.investigation import Report
+from aiduty.core.triage import Triage, Verdict
+from aiduty.infra.postgres import PostgresIncidentStore
 
 from .support import alertmanager_payload
 from .test_investigation import REPORT

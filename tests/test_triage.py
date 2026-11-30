@@ -1,5 +1,5 @@
-from aiduty.alerts import AlertGroup
-from aiduty.triage import OpenIncident, Triager, Verdict, render_request
+from aiduty.core.alerts import AlertGroup
+from aiduty.core.triage import OpenIncident, Triager, Verdict, render_request
 
 from .support import scripted, tool_call
 

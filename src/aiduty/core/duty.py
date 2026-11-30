@@ -1,43 +1,22 @@
 import asyncio
 import logging
 from collections.abc import Coroutine
-from dataclasses import dataclass
-from typing import Any, Protocol
+from typing import Any
 from uuid import UUID
 
 from langchain_core.runnables import RunnableConfig
 
 from .alerts import AlertGroup
+from .chat import ChatPort
 from .incidents import Incident, IncidentStore
-from .investigation import Investigation, Investigator
-from .llm import Usage
-from .tracing import Tracing
+from .investigation import Investigator
+from .telemetry import RunInfo, Tracer
 from .triage import Triage, Triager, Verdict
 
 log = logging.getLogger(__name__)
 
 AUTO_INVESTIGATE_SEVERITY = "critical"
 AUTO_INVESTIGATE_VERDICTS = {Verdict.QUICK_FIX, Verdict.NEEDS_HUMAN}
-
-
-@dataclass(frozen=True)
-class RunInfo:
-    usage: Usage
-    trace_url: str | None
-
-
-class ChatPort(Protocol):
-    async def announce(self, incident: Incident, run: RunInfo) -> str: ...
-
-    async def investigation_started(self, incident: Incident) -> None: ...
-
-    async def report(
-        self, incident: Incident, investigation: Investigation, run: RunInfo
-    ) -> None: ...
-
-    async def investigation_failed(self, incident: Incident) -> None: ...
-
-    async def resolved(self, incident: Incident) -> None: ...
 
 
 class DutyDesk:
@@ -47,7 +26,7 @@ class DutyDesk:
         triager: Triager,
         investigator: Investigator,
         chat: ChatPort,
-        tracing: Tracing,
+        tracing: Tracer,
     ) -> None:
         self._store = store
         self._triager = triager

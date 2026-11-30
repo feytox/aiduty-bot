@@ -1,4 +1,4 @@
-from aiduty.alerts import AlertGroup
+from aiduty.core.alerts import AlertGroup
 
 from .support import alertmanager_payload
 

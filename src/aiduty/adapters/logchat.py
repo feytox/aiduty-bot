@@ -1,8 +1,8 @@
 import logging
 
-from .duty import RunInfo
-from .incidents import Incident
-from .investigation import Investigation
+from aiduty.core.incidents import Incident
+from aiduty.core.investigation import Investigation
+from aiduty.core.telemetry import RunInfo
 
 log = logging.getLogger(__name__)
 

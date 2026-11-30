@@ -1,6 +1,6 @@
 import pytest
 
-from aiduty.investigation import Report
+from aiduty.core.investigation import Report
 from evals.scenarios import SCENARIOS
 from evals.score import Trial, rca_correct, summarize
 

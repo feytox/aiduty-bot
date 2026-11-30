@@ -8,7 +8,7 @@ from pathlib import Path
 
 import httpx
 
-from aiduty.alerts import Alert, AlertGroup
+from aiduty.core.alerts import Alert, AlertGroup
 
 from .scenarios import Scenario
 

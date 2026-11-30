@@ -1,6 +1,6 @@
 from dataclasses import dataclass
 
-from aiduty.investigation import CauseCategory
+from aiduty.core.investigation import CauseCategory
 
 SHORTENER = ["-n", "shortener"]
 PSQL = [

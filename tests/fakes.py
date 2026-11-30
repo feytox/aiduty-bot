@@ -1,11 +1,11 @@
 from dataclasses import dataclass, field
 from uuid import UUID, uuid4
 
-from aiduty.alerts import AlertGroup
-from aiduty.duty import RunInfo
-from aiduty.incidents import Incident, InvestigationState
-from aiduty.investigation import Investigation, Report
-from aiduty.triage import Triage
+from aiduty.core.alerts import AlertGroup
+from aiduty.core.incidents import Incident, InvestigationState
+from aiduty.core.investigation import Investigation, Report
+from aiduty.core.telemetry import RunInfo
+from aiduty.core.triage import Triage
 
 
 class MemoryIncidentStore:

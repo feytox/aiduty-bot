@@ -3,8 +3,8 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from statistics import mean
 
-from aiduty.investigation import Report
-from aiduty.triage import Verdict
+from aiduty.core.investigation import Report
+from aiduty.core.triage import Verdict
 
 from .scenarios import Scenario
 

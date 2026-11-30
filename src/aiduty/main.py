@@ -1,26 +1,24 @@
-import asyncio
 import logging
-import secrets
 from collections.abc import AsyncIterator
 from contextlib import AsyncExitStack, asynccontextmanager
-from typing import Annotated
 
-from aiogram import Bot, Dispatcher
-from fastapi import Depends, FastAPI, Header, HTTPException, Request, status
+from aiogram import Bot
+from fastapi import FastAPI
 from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
 from psycopg.rows import dict_row
 from psycopg_pool import AsyncConnectionPool
 
-from .alerts import AlertGroup
-from .config import Settings
-from .duty import ChatPort, DutyDesk
-from .incidents import PostgresIncidentStore
-from .investigation import Investigator, toolbox_shell
-from .llm import create_model
-from .logchat import LogChat
-from .telegram import TelegramChat, build_router
-from .tracing import tracing_from
-from .triage import Triager
+from aiduty.adapters import http, telegram
+from aiduty.adapters.logchat import LogChat
+from aiduty.config import Settings
+from aiduty.core.chat import ChatPort
+from aiduty.core.duty import DutyDesk
+from aiduty.core.investigation import Investigator
+from aiduty.core.triage import Triager
+from aiduty.infra.llm import create_model
+from aiduty.infra.postgres import PostgresIncidentStore
+from aiduty.infra.toolbox import toolbox_shell
+from aiduty.infra.tracing import tracing_from
 
 log = logging.getLogger(__name__)
 
@@ -41,7 +39,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         checkpointer = AsyncPostgresSaver(pool)
         await checkpointer.setup()
         bot = await stack.enter_async_context(telegram_bot(settings))
-        chat: ChatPort = TelegramChat(bot, settings.telegram_chat_id) if bot else LogChat()
+        chat: ChatPort = telegram.TelegramChat(bot, settings.telegram_chat_id) if bot else LogChat()
         desk = DutyDesk(
             store=store,
             triager=Triager(create_model(settings, "cheap")),
@@ -56,7 +54,11 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         )
         stack.push_async_callback(desk.close)
         if bot:
-            await stack.enter_async_context(telegram_polling(bot, desk, settings))
+            await stack.enter_async_context(
+                telegram.polling(
+                    bot, desk, settings.telegram_chat_id, settings.telegram_allowed_user_ids
+                )
+            )
         app.state.token = settings.alertmanager_token.get_secret_value()
         app.state.desk = desk
         yield
@@ -77,40 +79,5 @@ async def telegram_bot(settings: Settings) -> AsyncIterator[Bot | None]:
         await bot.session.close()
 
 
-@asynccontextmanager
-async def telegram_polling(bot: Bot, desk: DutyDesk, settings: Settings) -> AsyncIterator[None]:
-    dispatcher = Dispatcher()
-    dispatcher.include_router(
-        build_router(desk, settings.telegram_chat_id, settings.telegram_allowed_user_ids)
-    )
-    polling = asyncio.create_task(dispatcher.start_polling(bot, handle_signals=False))
-    try:
-        yield
-    finally:
-        await dispatcher.stop_polling()
-        await polling
-
-
 app = FastAPI(title="AIDuty Bot", lifespan=lifespan)
-
-
-def authorize(request: Request, authorization: Annotated[str, Header()] = "") -> None:
-    if not secrets.compare_digest(authorization, f"Bearer {request.app.state.token}"):
-        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Invalid token")
-
-
-def get_desk(request: Request) -> DutyDesk:
-    return request.app.state.desk
-
-
-@app.get("/health")
-async def health() -> dict[str, str]:
-    return {"status": "ok"}
-
-
-@app.post("/alerts", status_code=status.HTTP_202_ACCEPTED, dependencies=[Depends(authorize)])
-async def receive_alerts(
-    group: AlertGroup, desk: Annotated[DutyDesk, Depends(get_desk)]
-) -> dict[str, str]:
-    desk.submit(group)
-    return {"status": "accepted"}
+app.include_router(http.router)

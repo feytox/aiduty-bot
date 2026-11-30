@@ -1,16 +1,9 @@
-import os
 from collections.abc import Sequence
 from dataclasses import dataclass
 from enum import StrEnum
-from pathlib import Path
 
 from langchain.agents import create_agent
-from langchain.agents.middleware import (
-    AgentMiddleware,
-    HostExecutionPolicy,
-    ModelCallLimitMiddleware,
-    ShellToolMiddleware,
-)
+from langchain.agents.middleware import AgentMiddleware, ModelCallLimitMiddleware
 from langchain.agents.structured_output import ToolStrategy
 from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import AnyMessage, HumanMessage
@@ -19,13 +12,9 @@ from langgraph.checkpoint.base import BaseCheckpointSaver
 from pydantic import BaseModel, Field
 
 from .alerts import AlertGroup
-from .config import AgentSettings
 from .triage import Triage
 
 SHELL_TOOL = "shell"
-COMMAND_TIMEOUT_SECONDS = 30
-MAX_OUTPUT_LINES = 200
-MAX_OUTPUT_BYTES = 20_000
 
 SYSTEM_PROMPT = """\
 You investigate a monitoring alert for the on-call developer and find its most likely root cause.
@@ -85,34 +74,6 @@ class Investigation:
     report: Report
     messages: Sequence[AnyMessage]
     completed: bool
-
-
-def toolbox_shell(settings: AgentSettings) -> ShellToolMiddleware:
-    return ShellToolMiddleware(
-        tool_name=SHELL_TOOL,
-        shell_command=[
-            "kubectl",
-            "--kubeconfig",
-            str(settings.kubeconfig.resolve()),
-            "exec",
-            "-i",
-            "-n",
-            settings.toolbox_namespace,
-            settings.toolbox_pod,
-            "--",
-            "bash",
-        ],
-        execution_policy=HostExecutionPolicy(
-            command_timeout=COMMAND_TIMEOUT_SECONDS,
-            max_output_lines=MAX_OUTPUT_LINES,
-            max_output_bytes=MAX_OUTPUT_BYTES,
-        ),
-        env={"PATH": os.environ.get("PATH", ""), "HOME": str(Path.home())},
-        tool_description=(
-            "Run one bash command in the read-only toolbox pod and get its output. "
-            "The session persists between calls."
-        ),
-    )
 
 
 def render_request(group: AlertGroup, triage: Triage | None) -> str:

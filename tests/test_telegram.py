@@ -1,12 +1,11 @@
 from uuid import uuid4
 
-from aiduty.alerts import AlertGroup
-from aiduty.duty import RunInfo
-from aiduty.incidents import Incident
-from aiduty.investigation import Investigation, Report
-from aiduty.llm import Usage
-from aiduty.telegram import InvestigateCallback, card, investigate_keyboard, report_message
-from aiduty.triage import Triage, Verdict
+from aiduty.adapters.telegram import InvestigateCallback, card, investigate_keyboard, report_message
+from aiduty.core.alerts import AlertGroup
+from aiduty.core.incidents import Incident
+from aiduty.core.investigation import Investigation, Report
+from aiduty.core.telemetry import RunInfo, Usage
+from aiduty.core.triage import Triage, Verdict
 
 from .test_investigation import REPORT
 
