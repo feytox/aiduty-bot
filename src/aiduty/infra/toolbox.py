@@ -9,6 +9,10 @@ from aiduty.core.investigation import SHELL_TOOL
 COMMAND_TIMEOUT_SECONDS = 30
 MAX_OUTPUT_LINES = 200
 MAX_OUTPUT_BYTES = 20_000
+SHELL_DONE_MARKER = "__LC_SHELL_DONE__"
+NEWLINE_BEFORE_DONE_MARKER = (
+    f"trap '[[ $BASH_COMMAND == \"printf '\"'\"'{SHELL_DONE_MARKER}\"* ]] && echo' DEBUG"
+)
 
 
 def toolbox_shell(settings: AgentSettings) -> ShellToolMiddleware:
@@ -31,6 +35,7 @@ def toolbox_shell(settings: AgentSettings) -> ShellToolMiddleware:
             max_output_lines=MAX_OUTPUT_LINES,
             max_output_bytes=MAX_OUTPUT_BYTES,
         ),
+        startup_commands=[NEWLINE_BEFORE_DONE_MARKER],
         env={"PATH": os.environ.get("PATH", ""), "HOME": str(Path.home())},
         tool_description=(
             "Run one bash command in the read-only toolbox pod and get its output. "
