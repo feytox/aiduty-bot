@@ -1,4 +1,3 @@
-from dataclasses import dataclass, field
 from typing import Any, Literal
 
 from langchain_core.callbacks import BaseCallbackHandler
@@ -31,9 +30,9 @@ def cost_rub(reply: AIMessage) -> float | None:
     return None if cost is None else float(cost)
 
 
-@dataclass
 class UsageMeter(BaseCallbackHandler):
-    usage: Usage = field(default_factory=Usage)
+    def __init__(self) -> None:
+        self.usage = Usage()
 
     def on_llm_end(self, response: LLMResult, **kwargs: Any) -> None:
         for generations in response.generations:

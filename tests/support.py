@@ -1,13 +1,15 @@
 from collections.abc import Iterable
 from typing import Any
 
+from langchain_core.language_models import LanguageModelInput
 from langchain_core.language_models.fake_chat_models import GenericFakeChatModel
-from langchain_core.messages import AIMessage
+from langchain_core.messages import AIMessage, BaseMessage
+from langchain_core.runnables import Runnable
 
 
 class ScriptedChatModel(GenericFakeChatModel):
-    def bind_tools(self, tools: Any, **kwargs: Any) -> "ScriptedChatModel":
-        return self
+    def bind_tools(self, tools: Any, **kwargs: Any) -> Runnable[LanguageModelInput, BaseMessage]:
+        return self.bind(tools=tools, **kwargs)
 
 
 def scripted(replies: Iterable[AIMessage]) -> ScriptedChatModel:
