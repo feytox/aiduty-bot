@@ -1,0 +1,43 @@
+name: aiduty
+
+include:
+  - deploy/langfuse.yaml
+
+services:
+  postgres:
+    image: docker.io/pgvector/pgvector:0.8.7-pg17
+    restart: unless-stopped
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?}
+      TZ: UTC
+      PGTZ: UTC
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+      - ./deploy/postgres/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 3s
+      timeout: 3s
+      retries: 10
+
+  agent:
+    build: .
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      LANGFUSE_BASE_URL: http://langfuse-web:3000
+    ports:
+      - 127.0.0.1:${AGENT_PORT:-8100}:8000
+    depends_on:
+      postgres:
+        condition: service_healthy
+      langfuse-web:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
+      interval: 3s
+      timeout: 3s
+      retries: 30
+
+volumes:
+  postgres-data:
