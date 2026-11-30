@@ -1,6 +1,7 @@
 FROM python:3.13-slim
 
 COPY --from=ghcr.io/astral-sh/uv:0.13.10 /uv /bin/uv
+COPY --from=registry.k8s.io/kubectl:v1.35.1 /bin/kubectl /usr/local/bin/kubectl
 
 WORKDIR /app
 ENV UV_PYTHON_DOWNLOADS=never \

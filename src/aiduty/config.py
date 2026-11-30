@@ -1,18 +1,40 @@
-from functools import cache
+from pathlib import Path
+from typing import Annotated
 
-from pydantic import SecretStr
-from pydantic_settings import BaseSettings, SettingsConfigDict
+from pydantic import Field, SecretStr, field_validator
+from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 
-class Settings(BaseSettings):
-    model_config = SettingsConfigDict(env_file=".env", extra="ignore")
+class AgentSettings(BaseSettings):
+    model_config = SettingsConfigDict(env_file=".env", extra="ignore", env_ignore_empty=True)
 
     llm_api_key: SecretStr
     llm_base_url: str
     model_cheap: str
     model_strong: str
+    llm_timeout_seconds: float = 120
+
+    kubeconfig: Path = Path.home() / ".kube" / "config"
+    toolbox_namespace: str = "aiduty"
+    toolbox_pod: str = "toolbox-0"
+    investigation_model_calls: int = Field(default=15, ge=1)
+
+    langfuse_public_key: str | None = None
+    langfuse_base_url: str = "http://localhost:3000"
+    langfuse_public_url: str = "http://localhost:3000"
 
 
-@cache
-def get_settings() -> Settings:
-    return Settings()
+class Settings(AgentSettings):
+    database_url: str
+    alertmanager_token: SecretStr
+
+    telegram_bot_token: SecretStr | None = None
+    telegram_chat_id: int | None = None
+    telegram_allowed_user_ids: Annotated[frozenset[int], NoDecode] = frozenset()
+
+    @field_validator("telegram_allowed_user_ids", mode="before")
+    @classmethod
+    def split_user_ids(cls, value: object) -> object:
+        if isinstance(value, str):
+            return {int(item) for item in value.split(",") if item.strip()}
+        return value

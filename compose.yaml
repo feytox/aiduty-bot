@@ -25,6 +25,7 @@ services:
     restart: unless-stopped
     env_file: .env
     environment:
+      DATABASE_URL: postgresql://postgres:${POSTGRES_PASSWORD}@postgres:5432/aiduty
       LANGFUSE_BASE_URL: http://langfuse-web:3000
     ports:
       - 127.0.0.1:${AGENT_PORT:-8100}:8000

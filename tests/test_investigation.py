@@ -1,0 +1,60 @@
+from langchain.agents.middleware import ShellToolMiddleware
+from langchain_core.messages import ToolMessage
+
+from aiduty.alerts import AlertGroup
+from aiduty.investigation import SHELL_TOOL, CauseCategory, Investigator
+
+from .support import scripted, tool_call
+
+REPORT = {
+    "component": "api-blue",
+    "cause_category": "misconfiguration",
+    "summary": "Deployment api-blue масштабирован до нуля.",
+    "evidence": ["kubectl get deploy: api-blue 0/0"],
+    "suggested_command": "kubectl -n shortener scale deploy api-blue --replicas=2",
+}
+
+
+def local_shell() -> ShellToolMiddleware:
+    return ShellToolMiddleware(tool_name=SHELL_TOOL, shell_command=["bash"])
+
+
+def shell_calls(investigation_messages: list) -> list[str]:
+    return [
+        call["args"]["command"]
+        for message in investigation_messages
+        for call in getattr(message, "tool_calls", [])
+        if call["name"] == SHELL_TOOL
+    ]
+
+
+async def test_runs_commands_and_returns_report(firing_group: AlertGroup) -> None:
+    model = scripted(
+        [
+            tool_call(SHELL_TOOL, "c1", command="echo api-blue 0/0"),
+            tool_call("Report", "c2", **REPORT),
+        ]
+    )
+    investigation = await Investigator(model, local_shell(), model_calls=5).investigate(
+        firing_group, None, "thread"
+    )
+    assert investigation.completed
+    assert investigation.report.cause_category == CauseCategory.MISCONFIGURATION
+    outputs = [m.content for m in investigation.messages if isinstance(m, ToolMessage)]
+    assert any("api-blue 0/0" in str(output) for output in outputs)
+    assert shell_calls(investigation.messages) == ["echo api-blue 0/0"]
+
+
+async def test_stops_at_model_call_limit(firing_group: AlertGroup) -> None:
+    model = scripted(
+        [
+            tool_call(SHELL_TOOL, "c1", command="true"),
+            tool_call(SHELL_TOOL, "c2", command="true"),
+        ]
+    )
+    investigation = await Investigator(model, local_shell(), model_calls=1).investigate(
+        firing_group, None, "thread"
+    )
+    assert not investigation.completed
+    assert investigation.report.cause_category == CauseCategory.UNKNOWN
+    assert shell_calls(investigation.messages) == ["true"]

@@ -1,0 +1,66 @@
+import os
+from collections.abc import AsyncIterator
+
+import pytest
+from psycopg.rows import dict_row
+from psycopg_pool import AsyncConnectionPool
+
+from aiduty.alerts import AlertGroup
+from aiduty.incidents import InvestigationState, PostgresIncidentStore
+from aiduty.investigation import Report
+from aiduty.triage import Triage, Verdict
+
+from .support import alertmanager_payload
+from .test_investigation import REPORT
+
+DATABASE_URL = os.getenv("TEST_DATABASE_URL")
+
+pytestmark = pytest.mark.skipif(not DATABASE_URL, reason="TEST_DATABASE_URL is not set")
+
+
+@pytest.fixture
+async def store() -> AsyncIterator[PostgresIncidentStore]:
+    assert DATABASE_URL
+    kwargs = {"autocommit": True, "prepare_threshold": 0, "row_factory": dict_row}
+    async with AsyncConnectionPool(DATABASE_URL, kwargs=kwargs) as pool:
+        store = PostgresIncidentStore(pool)
+        await store.setup()
+        async with pool.connection() as conn:
+            await conn.execute("TRUNCATE incidents")
+        yield store
+
+
+def group(status: str = "firing") -> AlertGroup:
+    return AlertGroup.model_validate(alertmanager_payload(status))
+
+
+async def test_one_open_incident_per_group(store: PostgresIncidentStore) -> None:
+    first, created = await store.record_firing(group())
+    again, created_again = await store.record_firing(group())
+    assert created and not created_again
+    assert again.id == first.id
+    assert [item.id for item in await store.open_incidents()] == [first.id]
+
+
+async def test_resolved_group_starts_a_new_incident(store: PostgresIncidentStore) -> None:
+    first, _ = await store.record_firing(group())
+    resolved = await store.resolve(group("resolved"))
+    assert resolved is not None and resolved.status == "resolved"
+    second, created = await store.record_firing(group())
+    assert created and second.id != first.id
+
+
+async def test_saves_triage_thread_and_report(store: PostgresIncidentStore) -> None:
+    incident, _ = await store.record_firing(group())
+    await store.save_triage(incident.id, Triage(verdict=Verdict.NOISE, summary="s", reason="r"))
+    await store.save_chat_thread(incident.id, "42")
+    assert await store.start_investigation(incident.id) is not None
+    assert await store.start_investigation(incident.id) is None
+    await store.finish_investigation(incident.id, Report.model_validate(REPORT))
+    saved = await store.get(incident.id)
+    assert saved is not None
+    assert saved.triage is not None and saved.triage.verdict == Verdict.NOISE
+    assert saved.chat_thread == "42"
+    assert saved.investigation == InvestigationState.DONE
+    assert saved.report is not None and saved.report.component == "api-blue"
+    assert saved.group.title == "ProbeFailing"

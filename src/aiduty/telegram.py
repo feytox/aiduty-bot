@@ -1,0 +1,194 @@
+from collections.abc import Iterable
+from uuid import UUID
+
+from aiogram import Bot, F, Router
+from aiogram.filters.callback_data import CallbackData
+from aiogram.types import (
+    CallbackQuery,
+    DisabledButton,
+    InlineKeyboardButton,
+    InlineKeyboardMarkup,
+    Message,
+)
+from aiogram.utils.formatting import (
+    Bold,
+    Code,
+    ExpandableBlockQuote,
+    Text,
+    TextLink,
+    as_key_value,
+    as_list,
+    as_marked_list,
+)
+
+from .alerts import AlertGroup
+from .duty import DutyDesk, RunInfo
+from .incidents import Incident
+from .investigation import CauseCategory, Investigation
+from .triage import Verdict
+
+TOPIC_NAME_LIMIT = 128
+TOPIC_COLORS = {"critical": 16478047, "warning": 16766590}
+TOPIC_DEFAULT_COLOR = 7322096
+
+VERDICTS = {
+    Verdict.NOISE: "шум",
+    Verdict.DUPLICATE: "дубль",
+    Verdict.QUICK_FIX: "фикс одной командой",
+    Verdict.NEEDS_HUMAN: "нужен человек",
+}
+CAUSES = {
+    CauseCategory.BAD_DEPLOY: "неудачный деплой",
+    CauseCategory.MISCONFIGURATION: "ошибка конфигурации",
+    CauseCategory.RESOURCE_EXHAUSTION: "нехватка ресурсов",
+    CauseCategory.DEPENDENCY_FAILURE: "сбой зависимости",
+    CauseCategory.OVERLOAD: "перегрузка",
+    CauseCategory.UNKNOWN: "не установлена",
+}
+
+
+class InvestigateCallback(CallbackData, prefix="investigate"):
+    incident_id: UUID
+
+
+def investigate_keyboard(incident_id: UUID) -> InlineKeyboardMarkup:
+    button = InlineKeyboardButton(
+        text="Расследовать",
+        callback_data=InvestigateCallback(incident_id=incident_id).pack(),
+        style="primary",
+    )
+    return InlineKeyboardMarkup(inline_keyboard=[[button]])
+
+
+def started_keyboard() -> InlineKeyboardMarkup:
+    button = InlineKeyboardButton(text="Расследование запущено", disabled=DisabledButton())
+    return InlineKeyboardMarkup(inline_keyboard=[[button]])
+
+
+def run_footer(label: str, run: RunInfo) -> Text:
+    usage = run.usage
+    cost = f"{usage.cost_rub:.2f} руб" if not usage.unpriced_calls else "цена неизвестна"
+    parts: list[Text | str] = [
+        f"{label}: вызовов модели {usage.model_calls}, "
+        f"токенов {usage.input_tokens + usage.output_tokens}, {cost}"
+    ]
+    if run.trace_url:
+        parts += [". ", TextLink("Трейс", url=run.trace_url)]
+    return Text(*parts)
+
+
+def alert_lines(group: AlertGroup) -> Iterable[Text]:
+    for alert in group.firing:
+        summary = alert.annotations.get("summary", alert.name)
+        description = alert.annotations.get("description")
+        yield Text(summary, f" ({description})" if description else "")
+
+
+def topic_name(incident: Incident) -> str:
+    return f"{incident.title}: {incident.group.severity}"[:TOPIC_NAME_LIMIT]
+
+
+def card(incident: Incident, run: RunInfo) -> Text:
+    triage = incident.triage
+    head = Text(Bold(incident.title), f" ({incident.group.severity})")
+    if triage is None:
+        verdict = Text("Классификация не удалась, нужен человек.")
+    else:
+        verdict = as_list(
+            as_key_value("Вердикт", VERDICTS[triage.verdict]),
+            Text(triage.summary),
+            as_key_value("Почему", triage.reason),
+        )
+    return as_list(
+        head,
+        verdict,
+        as_marked_list(*alert_lines(incident.group)),
+        run_footer("Классификация", run),
+        sep="\n\n",
+    )
+
+
+def report_message(investigation: Investigation, run: RunInfo) -> Text:
+    report = investigation.report
+    items: list[Text] = [
+        Bold("Результат расследования"),
+        as_list(
+            as_key_value("Компонент", report.component),
+            as_key_value("Причина", CAUSES[report.cause_category]),
+        ),
+        Text(report.summary),
+    ]
+    if report.suggested_command:
+        items.append(Text("Предлагаемая команда: ", Code(report.suggested_command)))
+    if report.evidence:
+        items.append(ExpandableBlockQuote(as_marked_list(*report.evidence)))
+    items.append(run_footer("Расследование", run))
+    return as_list(*items, sep="\n\n")
+
+
+class TelegramChat:
+    def __init__(self, bot: Bot, chat_id: int) -> None:
+        self._bot = bot
+        self._chat_id = chat_id
+
+    async def announce(self, incident: Incident, run: RunInfo) -> str:
+        topic = await self._bot.create_forum_topic(
+            self._chat_id,
+            topic_name(incident),
+            icon_color=TOPIC_COLORS.get(incident.group.severity, TOPIC_DEFAULT_COLOR),
+        )
+        await self._send(
+            topic.message_thread_id,
+            card(incident, run),
+            reply_markup=investigate_keyboard(incident.id),
+        )
+        return str(topic.message_thread_id)
+
+    async def investigation_started(self, incident: Incident) -> None:
+        await self._send(self._thread(incident), Text("Расследую, это займёт пару минут."))
+
+    async def report(self, incident: Incident, investigation: Investigation, run: RunInfo) -> None:
+        await self._send(self._thread(incident), report_message(investigation, run))
+
+    async def investigation_failed(self, incident: Incident) -> None:
+        await self._send(
+            self._thread(incident), Text("Расследование упало, подробности в логах агента.")
+        )
+
+    async def resolved(self, incident: Incident) -> None:
+        thread = self._thread(incident)
+        await self._send(thread, Text("Алерт прошёл."))
+        await self._bot.close_forum_topic(self._chat_id, thread)
+
+    @staticmethod
+    def _thread(incident: Incident) -> int:
+        if incident.chat_thread is None:
+            raise ValueError(f"incident {incident.id} has no chat topic")
+        return int(incident.chat_thread)
+
+    async def _send(
+        self, thread: int, content: Text, reply_markup: InlineKeyboardMarkup | None = None
+    ) -> None:
+        await self._bot.send_message(
+            chat_id=self._chat_id,
+            message_thread_id=thread,
+            reply_markup=reply_markup,
+            **content.as_kwargs(),
+        )
+
+
+def build_router(desk: DutyDesk, chat_id: int, allowed_user_ids: frozenset[int]) -> Router:
+    router = Router()
+    router.callback_query.filter(F.message.chat.id == chat_id)
+
+    @router.callback_query(InvestigateCallback.filter())
+    async def on_investigate(query: CallbackQuery, callback_data: InvestigateCallback) -> None:
+        if query.from_user.id not in allowed_user_ids:
+            await query.answer("Запускать расследование могут только дежурные.", show_alert=True)
+            return
+        desk.request_investigation(callback_data.incident_id)
+        await query.answer("Запускаю расследование")
+        if isinstance(query.message, Message):
+            await query.message.edit_reply_markup(reply_markup=started_keyboard())
+
+    return router
