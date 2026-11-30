@@ -26,7 +26,7 @@
    make up
    ```
 
-Langfuse открывается на http://localhost:3000, логин `LANGFUSE_USER_EMAIL` и пароль `LANGFUSE_USER_PASSWORD` из `.env`. Без настроек Telegram агент пишет инциденты в лог: `make logs`.
+Langfuse открывается по адресу `LANGFUSE_PUBLIC_URL` (http://127.0.0.1:3000: ссылки на localhost Telegram не принимает), логин `LANGFUSE_USER_EMAIL` и пароль `LANGFUSE_USER_PASSWORD` из `.env`. Без настроек Telegram агент пишет инциденты в лог: `make logs`.
 
 ## Telegram
 

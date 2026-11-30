@@ -21,7 +21,7 @@ class AgentSettings(BaseSettings):
 
     langfuse_public_key: str | None = None
     langfuse_base_url: str = "http://localhost:3000"
-    langfuse_public_url: str = "http://localhost:3000"
+    langfuse_public_url: str
 
 
 class Settings(AgentSettings):

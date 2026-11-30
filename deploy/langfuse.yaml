@@ -1,6 +1,6 @@
 x-langfuse-env: &langfuse-env
   DATABASE_URL: postgresql://postgres:${POSTGRES_PASSWORD}@postgres:5432/langfuse
-  NEXTAUTH_URL: http://localhost:3000
+  NEXTAUTH_URL: ${LANGFUSE_PUBLIC_URL:?}
   SALT: ${LANGFUSE_SALT:?}
   ENCRYPTION_KEY: ${LANGFUSE_ENCRYPTION_KEY:?}
   TELEMETRY_ENABLED: "false"
