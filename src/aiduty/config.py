@@ -21,6 +21,7 @@ class AgentSettings(BaseSettings):
     investigation_model_calls: int = Field(default=15, ge=1)
 
     langfuse_public_key: str | None = None
+    langfuse_secret_key: SecretStr | None = None
     langfuse_base_url: str = "http://localhost:3000"
     langfuse_public_url: str
 

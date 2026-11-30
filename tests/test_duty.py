@@ -26,7 +26,7 @@ def make_desk(
         ShellToolMiddleware(tool_name=SHELL_TOOL, shell_command=["bash"]),
         model_calls=3,
     )
-    desk = DutyDesk(store, Triager(scripted(triage_replies)), investigator, chat, Tracing(False))
+    desk = DutyDesk(store, Triager(scripted(triage_replies)), investigator, chat, Tracing())
     return desk, store, chat
 
 

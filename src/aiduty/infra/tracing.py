@@ -4,7 +4,7 @@ from dataclasses import dataclass, field
 
 from langchain_core.callbacks import BaseCallbackHandler
 from langchain_core.runnables import RunnableConfig
-from langfuse import get_client, propagate_attributes
+from langfuse import Langfuse, propagate_attributes
 from langfuse.langchain import CallbackHandler
 
 from aiduty.config import AgentSettings
@@ -37,29 +37,30 @@ class TracedRun:
 
 @dataclass(frozen=True)
 class Tracing:
-    enabled: bool
+    client: Langfuse | None = None
+    public_key: str = ""
     internal_url: str = ""
     public_url: str = ""
 
     @contextmanager
     def run(self, name: str, session_id: str, tags: list[str]) -> Iterator[TracedRun]:
-        if not self.enabled:
+        if self.client is None:
             yield TracedRun(name)
             return
         with propagate_attributes(session_id=session_id, trace_name=name, tags=tags):
-            yield TracedRun(name, handler=CallbackHandler())
+            yield TracedRun(name, handler=CallbackHandler(public_key=self.public_key))
 
     def trace_url(self, trace_id: str | None) -> str | None:
-        if not (self.enabled and trace_id):
+        if self.client is None or not trace_id:
             return None
-        url = get_client().get_trace_url(trace_id=trace_id)
+        url = self.client.get_trace_url(trace_id=trace_id)
         if url and self.internal_url and self.public_url:
             return url.replace(self.internal_url, self.public_url, 1)
         return url
 
     def score(self, trace_id: str | None, name: str, value: bool, comment: str = "") -> None:
-        if self.enabled and trace_id:
-            get_client().create_score(
+        if self.client and trace_id:
+            self.client.create_score(
                 name=name,
                 value=float(value),
                 trace_id=trace_id,
@@ -68,13 +69,21 @@ class Tracing:
             )
 
     def flush(self) -> None:
-        if self.enabled:
-            get_client().flush()
+        if self.client:
+            self.client.flush()
 
 
 def tracing_from(settings: AgentSettings) -> Tracing:
+    if not (settings.langfuse_public_key and settings.langfuse_secret_key):
+        return Tracing()
+    client = Langfuse(
+        public_key=settings.langfuse_public_key,
+        secret_key=settings.langfuse_secret_key.get_secret_value(),
+        base_url=settings.langfuse_base_url,
+    )
     return Tracing(
-        enabled=bool(settings.langfuse_public_key),
-        internal_url=settings.langfuse_base_url,
-        public_url=settings.langfuse_public_url,
+        client,
+        settings.langfuse_public_key,
+        settings.langfuse_base_url,
+        settings.langfuse_public_url,
     )
