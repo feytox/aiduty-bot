@@ -29,9 +29,11 @@ def test_summary_counts_per_scenario_and_threshold() -> None:
         Trial("a", True, True, True, 4, 0.1),
         Trial("a", False, True, False, 6, 0.3),
         Trial("b", True, False, True, 5, 0.2),
+        Trial("b", False, False, False, 0, 0.0, error="RateLimitError()"),
     ]
     summary = summarize(trials)
-    assert summary.per_scenario == {"a": (1, 2), "b": (1, 1)}
-    assert summary.rca_accuracy == pytest.approx(2 / 3)
+    assert summary.per_scenario == {"a": (1, 2), "b": (1, 2)}
+    assert summary.errors == 1
+    assert summary.rca_accuracy == pytest.approx(2 / 4)
     assert not summary.passed
-    assert summary.mean_cost_rub == pytest.approx(0.2)
+    assert summary.mean_cost_rub == pytest.approx(0.15)

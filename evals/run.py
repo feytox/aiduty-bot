@@ -38,6 +38,15 @@ class Agent:
     async def trial(
         self, run_id: str, scenario: Scenario, index: int, group: AlertGroup
     ) -> tuple[Trial, dict]:
+        try:
+            return await self._trial(run_id, scenario, index, group)
+        except Exception as error:
+            trial = Trial(scenario.id, False, False, False, 0, 0.0, error=repr(error))
+            return trial, {**asdict(trial), "run_id": run_id, "trial": index}
+
+    async def _trial(
+        self, run_id: str, scenario: Scenario, index: int, group: AlertGroup
+    ) -> tuple[Trial, dict]:
         session = f"eval-{run_id}-{scenario.id}-{index}"
         tags = ["eval", scenario.id]
         with self.tracing.run("triage", session, tags) as triage_run:
@@ -86,7 +95,8 @@ async def evaluate(scenarios: list[Scenario], runs: int, agent: Agent | None) ->
                     continue
                 for index in range(1, runs + 1):
                     trial, record = await agent.trial(run_id, scenario, index, group)
-                    print(f"{scenario.id} #{index}: rca_correct={trial.rca_correct}")
+                    error = f" error={trial.error}" if trial.error else ""
+                    print(f"{scenario.id} #{index}: rca_correct={trial.rca_correct}{error}")
                     trials.append(trial)
                     records.append(record)
     if agent:

@@ -27,11 +27,13 @@ class Trial:
     completed: bool
     model_calls: int
     cost_rub: float
+    error: str | None = None
 
 
 @dataclass(frozen=True)
 class Summary:
     trials: int
+    errors: int
     rca_accuracy: float
     triage_actionable_rate: float
     completion_rate: float
@@ -48,6 +50,7 @@ class Summary:
         verdict = "PASS" if self.passed else "FAIL"
         return [
             *rows,
+            f"errors={self.errors} (counted as wrong)",
             f"rca_accuracy={self.rca_accuracy:.2f} (threshold {THRESHOLD}, {verdict})",
             f"triage_actionable_rate={self.triage_actionable_rate:.2f}",
             f"completion_rate={self.completion_rate:.2f}",
@@ -64,6 +67,7 @@ def summarize(trials: Sequence[Trial]) -> Summary:
         per_scenario[trial.scenario].append(trial.rca_correct)
     return Summary(
         trials=len(trials),
+        errors=sum(trial.error is not None for trial in trials),
         rca_accuracy=mean(trial.rca_correct for trial in trials),
         triage_actionable_rate=mean(trial.triage_actionable for trial in trials),
         completion_rate=mean(trial.completed for trial in trials),
