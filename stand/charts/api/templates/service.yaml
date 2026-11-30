@@ -1,0 +1,16 @@
+{{- range $track, $version := .Values.tracks }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: api-{{ $track }}
+  namespace: {{ $.Release.Namespace }}
+spec:
+  selector:
+    app: api
+    track: {{ $track }}
+  ports:
+    - name: http
+      port: 8000
+      targetPort: http
+{{- end }}

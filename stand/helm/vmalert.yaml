@@ -1,0 +1,91 @@
+server:
+  datasource:
+    url: http://vmetrics-victoria-metrics-single-server.monitoring.svc:8428
+  service:
+    type: NodePort
+    clusterIP: ""
+    nodePort: 30880
+  config:
+    alerts:
+      groups:
+        - name: shortener
+          rules:
+            - alert: ProbeFailing
+              expr: avg_over_time(probe_success{job="blackbox-redirect"}[2m]) < 0.5
+              for: 1m
+              labels:
+                severity: critical
+              annotations:
+                summary: Больше половины проверок редиректа падают
+                description: "Успешных проверок за 2 минуты: {{ $value | humanizePercentage }}"
+            - alert: ProbeMissing
+              expr: absent(probe_success{job="blackbox-redirect"})
+              for: 2m
+              labels:
+                severity: warning
+              annotations:
+                summary: Нет результатов проверки редиректа, доступность никто не отслеживает
+            - alert: LinkCreateErrors
+              expr: |
+                sum(increase(shortener_links_create_failed_total[5m]))
+                  / (sum(increase(shortener_links_created_total[5m])) + sum(increase(shortener_links_create_failed_total[5m])))
+                  > 0.1
+                and on()
+                (sum(increase(shortener_links_created_total[5m])) + sum(increase(shortener_links_create_failed_total[5m]))) >= 10
+              for: 1m
+              labels:
+                severity: warning
+              annotations:
+                summary: Больше 10% созданий ссылок завершаются ошибкой
+                description: "Доля ошибок за 5 минут: {{ $value | humanizePercentage }}"
+            - alert: ApiCpuNearLimit
+              expr: |
+                rate(process_cpu_seconds_total{app="api"}[2m])
+                  / on(namespace, pod) (container_spec_cpu_quota / container_spec_cpu_period)
+                  > 0.8
+              for: 5m
+              labels:
+                severity: warning
+              annotations:
+                summary: "Под {{ $labels.pod }} использует больше 80% лимита CPU"
+                description: "Загрузка CPU: {{ $value | humanizePercentage }} от лимита"
+            - alert: ApiMemoryNearLimit
+              expr: |
+                process_resident_memory_bytes{app="api"}
+                  / on(namespace, pod) (container_spec_memory_limit_bytes > 0)
+                  > 0.8
+              for: 5m
+              labels:
+                severity: warning
+              annotations:
+                summary: "Под {{ $labels.pod }} использует больше 80% лимита памяти"
+                description: "Занято памяти: {{ $value | humanizePercentage }} от лимита"
+
+alertmanager:
+  enabled: true
+  service:
+    type: NodePort
+    nodePort: 30093
+  extraVolumes:
+    - name: agent
+      secret:
+        secretName: alertmanager-agent
+  extraVolumeMounts:
+    - name: agent
+      mountPath: /etc/alertmanager/agent
+      readOnly: true
+  config:
+    route:
+      receiver: agent
+      group_by: [alertname]
+      group_wait: 30s
+      group_interval: 5m
+      repeat_interval: 4h
+    receivers:
+      - name: agent
+        webhook_configs:
+          - url: http://192.168.59.200:8000/alerts
+            send_resolved: true
+            http_config:
+              authorization:
+                credentials_file: /etc/alertmanager/agent/token

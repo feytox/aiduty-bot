@@ -1,0 +1,5 @@
+apiVersion: v2
+name: api
+description: Shortener API deployed as tracks behind the gateway route
+type: application
+version: 0.1.0

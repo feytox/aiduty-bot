@@ -1,0 +1,28 @@
+map $status $log_level {
+    ~^5     ERROR;
+    ~^4     WARN;
+    default INFO;
+}
+
+map $http_x_request_id $trace_id {
+    ""      $request_id;
+    default $http_x_request_id;
+}
+
+log_format json escape=json '{'
+  '"timestamp":$msec,'
+  '"level":"$log_level",'
+  '"message":"http request",'
+  '"service.name":"${SERVICE_NAME}",'
+  '"service.version":"${SERVICE_VERSION}",'
+  '"deployment.environment.name":"${DEPLOYMENT_ENVIRONMENT}",'
+  '"request_id":"$trace_id",'
+  '"method":"$request_method",'
+  '"path":"$uri",'
+  '"status":$status,'
+  '"bytes":$body_bytes_sent,'
+  '"duration_s":$request_time,'
+  '"upstream_duration_s":"$upstream_response_time",'
+  '"remote_addr":"$remote_addr",'
+  '"user_agent":"$http_user_agent"'
+'}';

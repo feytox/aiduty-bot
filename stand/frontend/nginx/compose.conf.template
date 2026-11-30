@@ -1,0 +1,39 @@
+server {
+    listen ${PORT};
+    server_name _;
+    server_tokens off;
+    root /usr/share/nginx/html;
+
+    access_log /dev/stdout json;
+
+    proxy_http_version 1.1;
+    proxy_set_header Host $host;
+    proxy_set_header X-Request-Id $trace_id;
+    proxy_set_header X-Real-IP $remote_addr;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-Proto $scheme;
+
+    include /etc/nginx/static.conf;
+
+    location /api/ {
+        proxy_pass ${API_UPSTREAM};
+    }
+
+    location = /swagger {
+        proxy_pass ${API_UPSTREAM};
+    }
+
+    location /openapi {
+        proxy_pass ${API_UPSTREAM};
+    }
+
+    location / {
+        try_files $uri @short_link;
+    }
+
+    location @short_link {
+        proxy_pass ${API_UPSTREAM};
+        proxy_intercept_errors on;
+        error_page 404 410 /index.html;
+    }
+}

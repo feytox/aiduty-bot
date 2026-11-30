@@ -1,0 +1,72 @@
+server:
+  service:
+    type: NodePort
+    clusterIP: ""
+    nodePort: 30428
+vector:
+  enabled: true
+  customConfig:
+    sources:
+      k8s:
+        type: kubernetes_logs
+        extra_namespace_label_selector: kubernetes.io/metadata.name=shortener
+    sinks:
+      vlogs:
+        request:
+          headers:
+            VL-Time-Field: timestamp
+            VL-Msg-Field: message
+            VL-Stream-Fields: k8s.namespace.name,k8s.pod.name,k8s.container.name
+    transforms:
+      parser:
+        type: remap
+        inputs: [k8s]
+        source: |
+          kubernetes = .kubernetes
+          stream = .stream
+
+          parsed, err = parse_json(.message)
+          if err == null && is_object(parsed) {
+            . = object!(parsed)
+          } else {
+            . = {"message": .message}
+          }
+
+          if !exists(.message) && exists(.msg) {
+            .message = del(.msg)
+          }
+          if !exists(.timestamp) && exists(.time) {
+            .timestamp = del(.time)
+          }
+
+          if is_float(.timestamp) {
+            .timestamp = from_unix_timestamp!(to_int(round(to_float!(.timestamp) * 1000)), unit: "milliseconds")
+          }
+
+          if !exists(.level) && exists(.status) {
+            status, err = to_int(.status)
+            if err == null {
+              .level = if status >= 500 { "ERROR" } else if status >= 400 { "WARN" } else { "INFO" }
+            }
+          }
+
+          if exists(.duration_s) {
+            .duration_ms = to_int(round(to_float!(.duration_s) * 1000))
+            del(.duration_s)
+          }
+          if exists(.upstream_duration_s) {
+            upstream_duration, err = to_float(.upstream_duration_s)
+            if err == null {
+              .upstream_duration_ms = to_int(round(upstream_duration * 1000))
+            }
+            del(.upstream_duration_s)
+          }
+
+          if !exists(."service.name") {
+            ."service.name" = kubernetes.pod_labels."app.kubernetes.io/name"
+          }
+          ."k8s.namespace.name" = kubernetes.pod_namespace
+          ."k8s.pod.name" = kubernetes.pod_name
+          ."k8s.container.name" = kubernetes.container_name
+          ."k8s.node.name" = kubernetes.pod_node_name
+          ."log.iostream" = stream

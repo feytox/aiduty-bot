@@ -1,0 +1,11 @@
+fullnameOverride: blackbox-exporter
+
+config:
+  modules:
+    http_redirect:
+      prober: http
+      timeout: 5s
+      http:
+        follow_redirects: false
+        valid_status_codes: [302]
+        preferred_ip_protocol: ip4

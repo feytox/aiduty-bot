@@ -1,0 +1,13 @@
+image: shortener-api
+replicas: 4
+minReadySeconds: 10
+maxSurge: 1
+tracks: {}
+route:
+  weights:
+    blue: 100
+  audience:
+    header: x-user-group
+    value: beta
+    track: ""
+  mirror: ""

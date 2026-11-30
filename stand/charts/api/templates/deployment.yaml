@@ -1,0 +1,115 @@
+{{- range $track, $version := .Values.tracks }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: api-{{ $track }}
+  namespace: {{ $.Release.Namespace }}
+  labels:
+    app: api
+spec:
+  replicas: {{ $.Values.replicas }}
+  minReadySeconds: {{ $.Values.minReadySeconds }}
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: {{ $.Values.maxSurge }}
+      maxUnavailable: 0
+  selector:
+    matchLabels:
+      app: api
+      track: {{ $track }}
+  template:
+    metadata:
+      labels:
+        app: api
+        track: {{ $track }}
+        app.kubernetes.io/name: shortener-api
+        app.kubernetes.io/version: {{ $version | quote }}
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "9090"
+        prometheus.io/path: /metrics
+    spec:
+      initContainers:
+        - name: wait-for-postgres
+          image: postgres:18-alpine
+          command: [sh, -c, until pg_isready -h postgres -p 5432; do sleep 1; done]
+          resources:
+            requests:
+              cpu: 10m
+              memory: 16Mi
+            limits:
+              cpu: 100m
+              memory: 32Mi
+        - name: migrate
+          image: {{ printf "%s:%s" $.Values.image $version | quote }}
+          imagePullPolicy: Never
+          args: [migrate]
+          envFrom:
+            - configMapRef:
+                name: shortener-config
+            - secretRef:
+                name: postgres-credentials
+          env:
+            - name: SERVICE_NAME
+              valueFrom:
+                fieldRef: {fieldPath: "metadata.labels['app.kubernetes.io/name']"}
+            - name: DATABASE_URL
+              value: postgres://$(POSTGRES_USER):$(POSTGRES_PASSWORD)@postgres:5432/$(POSTGRES_DB)?sslmode=disable
+          resources:
+            requests:
+              cpu: 50m
+              memory: 32Mi
+            limits:
+              cpu: 500m
+              memory: 128Mi
+      containers:
+        - name: api
+          image: {{ printf "%s:%s" $.Values.image $version | quote }}
+          imagePullPolicy: Never
+          args: [serve]
+          ports:
+            - name: http
+              containerPort: 8000
+            - name: metrics
+              containerPort: 9090
+          envFrom:
+            - configMapRef:
+                name: shortener-config
+            - secretRef:
+                name: postgres-credentials
+          env:
+            - name: SERVICE_NAME
+              valueFrom:
+                fieldRef: {fieldPath: "metadata.labels['app.kubernetes.io/name']"}
+            - name: DATABASE_URL
+              value: postgres://$(POSTGRES_USER):$(POSTGRES_PASSWORD)@postgres:5432/$(POSTGRES_DB)?sslmode=disable
+            - name: PORT
+              value: "8000"
+            - name: METRICS_PORT
+              value: "9090"
+          lifecycle:
+            preStop:
+              sleep:
+                seconds: 5
+          readinessProbe:
+            httpGet:
+              path: /readyz
+              port: http
+            periodSeconds: 5
+            timeoutSeconds: 3
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            periodSeconds: 10
+            timeoutSeconds: 3
+          resources:
+            requests:
+              cpu: 50m
+              memory: 32Mi
+            limits:
+              cpu: 500m
+              memory: 128Mi
+{{- end }}

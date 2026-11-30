@@ -1,0 +1,44 @@
+service:
+  type: NodePort
+  nodePort: 30300
+plugins:
+  - victoriametrics-logs-datasource
+datasources:
+  datasources.yaml:
+    apiVersion: 1
+    datasources:
+      - name: VictoriaLogs
+        uid: victorialogs
+        type: victoriametrics-logs-datasource
+        access: proxy
+        url: http://vlogs-victoria-logs-single-server.logging.svc.cluster.local:9428
+        isDefault: true
+      - name: VictoriaMetrics
+        uid: victoriametrics
+        type: prometheus
+        access: proxy
+        url: http://vmetrics-victoria-metrics-single-server.monitoring.svc.cluster.local:8428
+dashboardProviders:
+  dashboardproviders.yaml:
+    apiVersion: 1
+    providers:
+      - name: default
+        orgId: 1
+        type: file
+        allowUiUpdates: true
+        options:
+          path: /var/lib/grafana/dashboards/default
+dashboards:
+  default:
+    shortener-api:
+      json: {{ readFile "../grafana/dashboards/shortener-api.json" | toJson }}
+    shortener-slo:
+      json: {{ readFile "../grafana/dashboards/shortener-slo.json" | toJson }}
+    shortener-versions:
+      json: {{ readFile "../grafana/dashboards/shortener-versions.json" | toJson }}
+    postgresql:
+      gnetId: 9628
+      revision: 8
+      datasource:
+        - name: DS_PROMETHEUS
+          value: victoriametrics

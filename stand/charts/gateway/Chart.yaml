@@ -1,0 +1,5 @@
+apiVersion: v2
+name: gateway
+description: Envoy Gateway entry point and routes of the shortener
+type: application
+version: 0.1.0

@@ -1,0 +1,165 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: aiduty
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: toolbox
+  namespace: aiduty
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: aiduty-toolbox-view
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: view
+subjects:
+  - kind: ServiceAccount
+    name: toolbox
+    namespace: aiduty
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: toolbox
+  namespace: aiduty
+spec:
+  clusterIP: None
+  selector:
+    app: toolbox
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: toolbox
+  namespace: aiduty
+spec:
+  serviceName: toolbox
+  replicas: 1
+  selector:
+    matchLabels:
+      app: toolbox
+  template:
+    metadata:
+      labels:
+        app: toolbox
+    spec:
+      serviceAccountName: toolbox
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+      containers:
+        - name: toolbox
+          image: alpine/k8s:1.35.11
+          command: [sleep, infinity]
+          workingDir: /home/toolbox
+          env:
+            - name: HOME
+              value: /home/toolbox
+            - name: VICTORIA_URL
+              value: http://vmauth.aiduty.svc:8427
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          volumeMounts:
+            - name: home
+              mountPath: /home/toolbox
+          resources:
+            requests:
+              cpu: 10m
+              memory: 32Mi
+            limits:
+              cpu: 500m
+              memory: 256Mi
+      volumes:
+        - name: home
+          emptyDir:
+            sizeLimit: 100Mi
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: toolbox
+  namespace: aiduty
+spec:
+  podSelector:
+    matchLabels:
+      app: toolbox
+  policyTypes: [Ingress, Egress]
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+          podSelector:
+            matchLabels:
+              k8s-app: kube-dns
+      ports:
+        - protocol: UDP
+          port: 53
+        - protocol: TCP
+          port: 53
+    - to:
+        - ipBlock:
+            cidr: 192.168.59.2/32
+      ports:
+        - protocol: TCP
+          port: 8443
+    - to:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: victoria-metrics-auth
+      ports:
+        - protocol: TCP
+          port: 8427
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: agent
+  namespace: aiduty
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: agent-token
+  namespace: aiduty
+  annotations:
+    kubernetes.io/service-account.name: agent
+type: kubernetes.io/service-account-token
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: agent-exec
+  namespace: aiduty
+rules:
+  - apiGroups: [""]
+    resources: [pods]
+    resourceNames: [toolbox-0]
+    verbs: [get]
+  - apiGroups: [""]
+    resources: [pods/exec]
+    resourceNames: [toolbox-0]
+    verbs: [create]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: agent-exec
+  namespace: aiduty
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: agent-exec
+subjects:
+  - kind: ServiceAccount
+    name: agent
+    namespace: aiduty

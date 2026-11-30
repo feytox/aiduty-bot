@@ -1,0 +1,14 @@
+server {
+    listen ${PORT};
+    server_name _;
+    server_tokens off;
+    root /usr/share/nginx/html;
+
+    access_log /dev/stdout json;
+
+    include /etc/nginx/static.conf;
+
+    location / {
+        try_files $uri =404;
+    }
+}

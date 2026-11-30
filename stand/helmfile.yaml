@@ -1,0 +1,72 @@
+helmDefaults:
+  kubeContext: aiduty
+
+repositories:
+  - name: vm
+    url: https://victoriametrics.github.io/helm-charts
+  - name: grafana-community
+    url: https://grafana-community.github.io/helm-charts
+  - name: prometheus-community
+    url: https://prometheus-community.github.io/helm-charts
+
+releases:
+  - name: eg
+    namespace: envoy-gateway-system
+    createNamespace: true
+    chart: oci://docker.io/envoyproxy/gateway-helm
+    version: 1.10.0
+    values:
+      - helm/eg.yaml
+  - name: gateway
+    namespace: shortener
+    chart: ./charts/gateway
+    needs:
+      - envoy-gateway-system/eg
+  - name: api
+    namespace: shortener
+    chart: ./charts/api
+    needs:
+      - shortener/gateway
+    values:
+      - helm/api.yaml.gotmpl
+  - name: vlogs
+    namespace: logging
+    createNamespace: true
+    chart: vm/victoria-logs-single
+    version: 0.13.10
+    values:
+      - helm/victoria-logs.yaml
+  - name: vmetrics
+    namespace: monitoring
+    createNamespace: true
+    chart: vm/victoria-metrics-single
+    version: 0.48.0
+    values:
+      - helm/victoria-metrics.yaml
+  - name: vmalert
+    namespace: monitoring
+    createNamespace: true
+    chart: vm/victoria-metrics-alert
+    version: 0.52.1
+    values:
+      - helm/vmalert.yaml
+  - name: blackbox
+    namespace: monitoring
+    createNamespace: true
+    chart: prometheus-community/prometheus-blackbox-exporter
+    version: 11.20.2
+    values:
+      - helm/blackbox-exporter.yaml
+  - name: grafana
+    namespace: monitoring
+    createNamespace: true
+    chart: grafana-community/grafana
+    version: 13.5.0
+    values:
+      - helm/grafana.yaml.gotmpl
+  - name: vmauth
+    namespace: aiduty
+    chart: vm/victoria-metrics-auth
+    version: 0.46.0
+    values:
+      - helm/vmauth.yaml

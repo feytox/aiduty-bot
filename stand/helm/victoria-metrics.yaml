@@ -1,0 +1,29 @@
+server:
+  extraArgs:
+    promscrape.configCheckInterval: 30s
+    promscrape.kubernetesSDCheckInterval: 5s
+    search.latencyOffset: 5s
+  scrape:
+    enabled: true
+    config:
+      global:
+        scrape_interval: 5s
+    extraScrapeConfigs:
+      - job_name: blackbox-redirect
+        metrics_path: /probe
+        params:
+          module: [http_redirect]
+        static_configs:
+          - targets:
+              - http://gateway.shortener.svc/probe
+        relabel_configs:
+          - source_labels: [__address__]
+            target_label: __param_target
+          - source_labels: [__param_target]
+            target_label: instance
+          - target_label: __address__
+            replacement: blackbox-exporter:9115
+  service:
+    type: NodePort
+    clusterIP: ""
+    nodePort: 30228

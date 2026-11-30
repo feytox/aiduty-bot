@@ -1,0 +1,28 @@
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: web
+  namespace: {{ .Release.Namespace }}
+spec:
+  parentRefs:
+    - name: eg
+  rules:
+    - matches:
+        - path:
+            type: Exact
+            value: /
+        - path:
+            type: Exact
+            value: /index.html
+        - path:
+            type: Exact
+            value: /favicon.svg
+        - path:
+            type: PathPrefix
+            value: /l/
+        - path:
+            type: PathPrefix
+            value: /assets/
+      backendRefs:
+        - name: web
+          port: 8080

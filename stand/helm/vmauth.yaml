@@ -1,0 +1,22 @@
+fullnameOverride: vmauth
+config:
+  unauthorized_user:
+    url_map:
+      - src_paths:
+          - /api/v1/query
+          - /api/v1/query_range
+          - /api/v1/series
+          - /api/v1/labels
+          - /api/v1/label/[^/]+/values
+          - /api/v1/metadata
+        url_prefix: http://vmetrics-victoria-metrics-single-server.monitoring.svc:8428
+      - src_paths:
+          - /select/logsql/.+
+        url_prefix: http://vlogs-victoria-logs-single-server.logging.svc:9428
+resources:
+  requests:
+    cpu: 10m
+    memory: 32Mi
+  limits:
+    cpu: 200m
+    memory: 128Mi
