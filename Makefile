@@ -7,6 +7,7 @@ STAND := aiduty
 KUBECTL := kubectl --context $(STAND)
 AGENT_KUBECONFIG := .kube/agent.yaml
 export VERSION ?= $(shell git describe --always --dirty)
+EVAL_ARGS ?= --runs 3
 
 .env:
 	cp .env.example $@
@@ -26,7 +27,7 @@ logs:
 
 eval: $(AGENT_KUBECONFIG)
 	docker compose stop agent
-	uv run python -m evals.run --runs 3
+	uv run python -m evals.run $(EVAL_ARGS)
 
 eval-stand:
 	docker compose stop agent

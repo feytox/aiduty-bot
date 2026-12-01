@@ -43,4 +43,5 @@ Langfuse открывается по адресу `LANGFUSE_PUBLIC_URL` (http://
 
 - `make test` - тесты без обращений к модели. Тесты хранилища инцидентов запускаются, если задан `TEST_DATABASE_URL`.
 - `make eval` - оценка на живом стенде, описана в [docs/metrics.md](docs/metrics.md). Тратит токены.
+  Отдельные сценарии и число прогонов задаёт `EVAL_ARGS`, например `make eval EVAL_ARGS="--scenario postgres-down --runs 1"`.
 - `make eval-stand` - проверяет, что поломки из сценариев вызывают нужные алерты, без вызовов модели.
