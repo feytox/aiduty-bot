@@ -1,3 +1,5 @@
+from datetime import timedelta
+
 from langchain.agents.middleware import ShellToolMiddleware
 from langchain_core.messages import AIMessage
 
@@ -34,6 +36,12 @@ def group(status: str = "firing", severity: str = "warning") -> AlertGroup:
     return AlertGroup.model_validate(alertmanager_payload(status, severity))
 
 
+def restarted(previous: AlertGroup) -> AlertGroup:
+    [alert] = previous.alerts
+    later = alert.model_copy(update={"starts_at": alert.starts_at + timedelta(hours=1)})
+    return previous.model_copy(update={"alerts": [later]})
+
+
 async def test_warning_gets_a_card_without_investigation() -> None:
     desk, store, chat = make_desk([triage_reply("needs_human")])
     await desk.handle(group())
@@ -67,6 +75,15 @@ async def test_repeated_notification_keeps_one_incident() -> None:
     await desk.handle(group())
     assert len(store.incidents) == 1
     assert chat.kinds == ["announce"]
+
+
+async def test_alert_that_restarted_after_a_missed_resolve_opens_a_new_incident() -> None:
+    desk, store, chat = make_desk([triage_reply("needs_human"), triage_reply("needs_human")])
+    await desk.handle(group())
+    await desk.handle(restarted(group()))
+    first, second = store.incidents.values()
+    assert (first.status, second.status) == ("resolved", "firing")
+    assert chat.kinds == ["announce", "resolved", "announce"]
 
 
 async def test_duplicate_of_unknown_incident_needs_a_human() -> None:

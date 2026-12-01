@@ -84,6 +84,12 @@ class PostgresIncidentStore:
         )
         return _incident(row) if row else None
 
+    async def firing(self, group_key: str) -> Incident | None:
+        row = await self._fetch(
+            "SELECT * FROM incidents WHERE group_key = %s AND status = 'firing'", (group_key,)
+        )
+        return _incident(row) if row else None
+
     async def get(self, incident_id: UUID) -> Incident | None:
         row = await self._fetch("SELECT * FROM incidents WHERE id = %s", (incident_id,))
         return _incident(row) if row else None

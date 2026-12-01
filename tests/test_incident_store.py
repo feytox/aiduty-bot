@@ -51,6 +51,14 @@ async def test_resolved_group_starts_a_new_incident(store: PostgresIncidentStore
     assert created and second.id != first.id
 
 
+async def test_finds_the_firing_incident_of_a_group(store: PostgresIncidentStore) -> None:
+    incident, _ = await store.record_firing(group())
+    found = await store.firing(incident.group.group_key)
+    assert found is not None and found.id == incident.id
+    await store.resolve(group("resolved"))
+    assert await store.firing(incident.group.group_key) is None
+
+
 async def test_saves_triage_thread_and_report(store: PostgresIncidentStore) -> None:
     incident, _ = await store.record_firing(group())
     await store.save_triage(incident.id, Triage(verdict=Verdict.NOISE, summary="s", reason="r"))

@@ -45,6 +45,7 @@ class DutyDesk:
         if group.status == "resolved":
             await self._resolve(group)
             return
+        await self._close_stale(group)
         incident, created = await self._store.record_firing(group)
         if not created:
             log.info("incident %s: notification for an open incident", incident.id)
@@ -105,6 +106,13 @@ class DutyDesk:
         if triage.verdict == Verdict.DUPLICATE and triage.duplicate_of not in known:
             return triage.model_copy(update={"verdict": Verdict.NEEDS_HUMAN})
         return triage
+
+    async def _close_stale(self, group: AlertGroup) -> None:
+        current = await self._store.firing(group.group_key)
+        if current is None or group.continues(current.group):
+            return
+        log.info("incident %s: its alerts ended without a resolved notification", current.id)
+        await self._resolve(current.group)
 
     async def _resolve(self, group: AlertGroup) -> None:
         incident = await self._store.resolve(group)

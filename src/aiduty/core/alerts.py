@@ -53,6 +53,10 @@ class AlertGroup(_Camel):
         severities = {alert.severity for alert in self.alerts}
         return next((name for name in SEVERITY_ORDER if name in severities), "unknown")
 
+    def continues(self, previous: "AlertGroup") -> bool:
+        started = {(alert.fingerprint, alert.starts_at) for alert in previous.firing}
+        return any((alert.fingerprint, alert.starts_at) in started for alert in self.firing)
+
     def describe(self) -> str:
         lines = [f"Alert group {self.title} ({self.status}, severity {self.severity})"]
         for alert in self.alerts:

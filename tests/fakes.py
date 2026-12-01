@@ -13,7 +13,7 @@ class MemoryIncidentStore:
         self.incidents: dict[UUID, Incident] = {}
 
     async def record_firing(self, group: AlertGroup) -> tuple[Incident, bool]:
-        current = self._firing(group.group_key)
+        current = await self.firing(group.group_key)
         if current:
             self.incidents[current.id] = current.model_copy(update={"group": group})
             return self.incidents[current.id], False
@@ -22,10 +22,20 @@ class MemoryIncidentStore:
         return incident, True
 
     async def resolve(self, group: AlertGroup) -> Incident | None:
-        current = self._firing(group.group_key)
+        current = await self.firing(group.group_key)
         if current is None:
             return None
         return self._update(current.id, status="resolved", group=group)
+
+    async def firing(self, group_key: str) -> Incident | None:
+        return next(
+            (
+                item
+                for item in self.incidents.values()
+                if item.group.group_key == group_key and item.status == "firing"
+            ),
+            None,
+        )
 
     async def get(self, incident_id: UUID) -> Incident | None:
         return self.incidents.get(incident_id)
@@ -48,16 +58,6 @@ class MemoryIncidentStore:
     async def finish_investigation(self, incident_id: UUID, report: Report | None) -> None:
         state = InvestigationState.DONE if report else InvestigationState.FAILED
         self._update(incident_id, investigation=state, report=report)
-
-    def _firing(self, group_key: str) -> Incident | None:
-        return next(
-            (
-                item
-                for item in self.incidents.values()
-                if item.group.group_key == group_key and item.status == "firing"
-            ),
-            None,
-        )
 
     def _update(self, incident_id: UUID, **changes: object) -> Incident:
         self.incidents[incident_id] = self.incidents[incident_id].model_copy(update=changes)

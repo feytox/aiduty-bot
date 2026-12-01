@@ -1,3 +1,5 @@
+from datetime import timedelta
+
 from aiduty.core.alerts import AlertGroup
 
 from .support import alertmanager_payload
@@ -16,6 +18,16 @@ def test_severity_takes_the_worst_alert() -> None:
     payload["alerts"].append(critical)
     payload["commonLabels"] = {}
     assert AlertGroup.model_validate(payload).severity == "critical"
+
+
+def test_group_continues_while_an_alert_keeps_its_start(firing_group: AlertGroup) -> None:
+    [alert] = firing_group.alerts
+    other = alert.model_copy(update={"fingerprint": "other"})
+    grown = firing_group.model_copy(update={"alerts": [alert, other]})
+    later = alert.model_copy(update={"starts_at": alert.starts_at + timedelta(hours=1)})
+    restarted = firing_group.model_copy(update={"alerts": [later]})
+    assert grown.continues(firing_group)
+    assert not restarted.continues(firing_group)
 
 
 def test_describe_lists_labels_and_annotations(firing_group: AlertGroup) -> None:
