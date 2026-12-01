@@ -14,6 +14,7 @@ class AgentSettings(BaseSettings):
     model_strong: str
     llm_timeout_seconds: float = 120
     llm_max_retries: int = Field(default=5, ge=0)
+    llm_cost_currency: str = "RUB"
 
     kubeconfig: Path = Path.home() / ".kube" / "config"
     toolbox_namespace: str = "aiduty"

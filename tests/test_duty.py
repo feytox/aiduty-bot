@@ -30,7 +30,7 @@ def make_desk(
         retry=NO_WAIT,
     )
     desk = DutyDesk(
-        store, Triager(scripted(triage_replies), NO_WAIT), investigator, chat, Tracing()
+        store, Triager(scripted(triage_replies), NO_WAIT), investigator, chat, Tracing("RUB")
     )
     return desk, store, chat
 

@@ -67,7 +67,7 @@ class Agent:
             triage_actionable=triage.verdict in ACTIONABLE,
             completed=investigation.completed,
             model_calls=traced.usage.model_calls,
-            cost_rub=traced.usage.cost_rub + triage_run.usage.cost_rub,
+            cost=traced.usage.cost + triage_run.usage.cost,
         )
         return trial, {
             **asdict(trial),
@@ -104,20 +104,22 @@ async def evaluate(scenarios: list[Scenario], runs: int, agent: Agent | None) ->
                     records.append(record)
     if agent:
         agent.tracing.flush()
-        save(run_id, trials, records)
+        save(run_id, trials, records, agent.tracing.currency)
 
 
-def save(run_id: str, trials: list[Trial], records: list[dict]) -> None:
+def save(run_id: str, trials: list[Trial], records: list[dict], currency: str) -> None:
     RESULTS_DIR.mkdir(exist_ok=True)
     with (RESULTS_DIR / f"{run_id}.jsonl").open("w") as file:
         for record in records:
             file.write(json.dumps(record, ensure_ascii=False) + "\n")
-    summary = summarize(trials)
+    summary = summarize(trials, currency)
     print("\n".join(summary.lines()))
     commit = subprocess.run(
         ["git", "rev-parse", "--short", "HEAD"], capture_output=True, text=True, check=True
     ).stdout.strip()
-    header = "run_id\tcommit\ttrials\trca_accuracy\ttriage_actionable\tmodel_calls\tcost_rub\n"
+    header = (
+        "run_id\tcommit\ttrials\trca_accuracy\ttriage_actionable\tmodel_calls\tcost\tcurrency\n"
+    )
     new_table = not RESULTS_TABLE.exists()
     with RESULTS_TABLE.open("a") as table:
         if new_table:
@@ -125,7 +127,7 @@ def save(run_id: str, trials: list[Trial], records: list[dict]) -> None:
         table.write(
             f"{run_id}\t{commit}\t{summary.trials}\t{summary.rca_accuracy:.2f}\t"
             f"{summary.triage_actionable_rate:.2f}\t{summary.mean_model_calls:.1f}\t"
-            f"{summary.mean_cost_rub:.3f}\n"
+            f"{summary.mean_cost:.4g}\t{summary.currency}\n"
         )
 
 

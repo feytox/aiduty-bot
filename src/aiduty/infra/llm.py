@@ -24,14 +24,14 @@ def create_model(settings: AgentSettings, role: ModelRole) -> BaseChatModel:
     )
 
 
-def cost_rub(reply: AIMessage) -> float | None:
-    cost = reply.response_metadata.get("token_usage", {}).get("cost_rub")
+def provider_cost(reply: AIMessage) -> float | None:
+    cost = reply.response_metadata.get("token_usage", {}).get("cost")
     return None if cost is None else float(cost)
 
 
 class UsageMeter(BaseCallbackHandler):
-    def __init__(self) -> None:
-        self.usage = Usage()
+    def __init__(self, currency: str) -> None:
+        self.usage = Usage(currency)
 
     def on_llm_end(self, response: LLMResult, **kwargs: Any) -> None:
         for generations in response.generations:
@@ -44,5 +44,5 @@ class UsageMeter(BaseCallbackHandler):
     def _record(self, reply: AIMessage) -> None:
         tokens = reply.usage_metadata or {}
         self.usage.add(
-            tokens.get("input_tokens", 0), tokens.get("output_tokens", 0), cost_rub(reply)
+            tokens.get("input_tokens", 0), tokens.get("output_tokens", 0), provider_cost(reply)
         )

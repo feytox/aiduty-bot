@@ -26,7 +26,7 @@ class Trial:
     triage_actionable: bool
     completed: bool
     model_calls: int
-    cost_rub: float
+    cost: float
     error: str | None = None
 
 
@@ -38,7 +38,8 @@ class Summary:
     triage_actionable_rate: float
     completion_rate: float
     mean_model_calls: float
-    mean_cost_rub: float
+    mean_cost: float
+    currency: str
     per_scenario: dict[str, tuple[int, int]]
 
     @property
@@ -55,11 +56,11 @@ class Summary:
             f"triage_actionable_rate={self.triage_actionable_rate:.2f}",
             f"completion_rate={self.completion_rate:.2f}",
             f"mean_model_calls={self.mean_model_calls:.1f}",
-            f"mean_cost_rub={self.mean_cost_rub:.3f}",
+            f"mean_cost={self.mean_cost:.3g} {self.currency}",
         ]
 
 
-def summarize(trials: Sequence[Trial]) -> Summary:
+def summarize(trials: Sequence[Trial], currency: str) -> Summary:
     if not trials:
         raise ValueError("no trials to summarize")
     per_scenario: dict[str, list[bool]] = defaultdict(list)
@@ -72,6 +73,7 @@ def summarize(trials: Sequence[Trial]) -> Summary:
         triage_actionable_rate=mean(trial.triage_actionable for trial in trials),
         completion_rate=mean(trial.completed for trial in trials),
         mean_model_calls=mean(trial.model_calls for trial in trials),
-        mean_cost_rub=mean(trial.cost_rub for trial in trials),
+        mean_cost=mean(trial.cost for trial in trials),
+        currency=currency,
         per_scenario={name: (sum(oks), len(oks)) for name, oks in per_scenario.items()},
     )

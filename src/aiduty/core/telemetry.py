@@ -7,27 +7,29 @@ from langchain_core.runnables import RunnableConfig
 
 @dataclass
 class Usage:
+    currency: str
     model_calls: int = 0
     input_tokens: int = 0
     output_tokens: int = 0
-    cost_rub: float = 0.0
+    cost: float = 0.0
     unpriced_calls: int = 0
 
-    def add(self, input_tokens: int, output_tokens: int, cost_rub: float | None) -> None:
+    def add(self, input_tokens: int, output_tokens: int, cost: float | None) -> None:
         self.model_calls += 1
         self.input_tokens += input_tokens
         self.output_tokens += output_tokens
-        if cost_rub is None:
+        if cost is None:
             self.unpriced_calls += 1
         else:
-            self.cost_rub += cost_rub
+            self.cost += cost
 
     def as_dict(self) -> dict[str, Any]:
         return {
             "model_calls": self.model_calls,
             "input_tokens": self.input_tokens,
             "output_tokens": self.output_tokens,
-            "cost_rub": round(self.cost_rub, 4),
+            "cost": round(self.cost, 4),
+            "currency": self.currency,
             "unpriced_calls": self.unpriced_calls,
         }
 

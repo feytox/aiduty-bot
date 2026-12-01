@@ -1,6 +1,6 @@
 from collections.abc import Iterator
 from contextlib import contextmanager
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 
 from langchain_core.callbacks import BaseCallbackHandler
 from langchain_core.runnables import RunnableConfig
@@ -16,7 +16,7 @@ from .llm import UsageMeter
 @dataclass
 class TracedRun:
     name: str
-    meter: UsageMeter = field(default_factory=UsageMeter)
+    meter: UsageMeter
     handler: CallbackHandler | None = None
 
     @property
@@ -37,6 +37,7 @@ class TracedRun:
 
 @dataclass(frozen=True)
 class Tracing:
+    currency: str
     client: Langfuse | None = None
     public_key: str = ""
     internal_url: str = ""
@@ -44,11 +45,12 @@ class Tracing:
 
     @contextmanager
     def run(self, name: str, session_id: str, tags: list[str]) -> Iterator[TracedRun]:
+        meter = UsageMeter(self.currency)
         if self.client is None:
-            yield TracedRun(name)
+            yield TracedRun(name, meter)
             return
         with propagate_attributes(session_id=session_id, trace_name=name, tags=tags):
-            yield TracedRun(name, handler=CallbackHandler(public_key=self.public_key))
+            yield TracedRun(name, meter, CallbackHandler(public_key=self.public_key))
 
     def trace_url(self, trace_id: str | None) -> str | None:
         if self.client is None or not trace_id:
@@ -75,13 +77,14 @@ class Tracing:
 
 def tracing_from(settings: AgentSettings) -> Tracing:
     if not (settings.langfuse_public_key and settings.langfuse_secret_key):
-        return Tracing()
+        return Tracing(settings.llm_cost_currency)
     client = Langfuse(
         public_key=settings.langfuse_public_key,
         secret_key=settings.langfuse_secret_key.get_secret_value(),
         base_url=settings.langfuse_base_url,
     )
     return Tracing(
+        settings.llm_cost_currency,
         client,
         settings.langfuse_public_key,
         settings.langfuse_base_url,

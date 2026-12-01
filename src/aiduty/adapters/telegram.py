@@ -70,7 +70,7 @@ def started_keyboard() -> InlineKeyboardMarkup:
 
 def run_footer(label: str, run: RunInfo) -> Text:
     usage = run.usage
-    cost = f"{usage.cost_rub:.2f} руб" if not usage.unpriced_calls else "цена неизвестна"
+    cost = "цена неизвестна" if usage.unpriced_calls else f"{usage.cost:.3g} {usage.currency}"
     parts: list[Text | str] = [
         f"{label}: вызовов модели {usage.model_calls}, "
         f"токенов {usage.input_tokens + usage.output_tokens}, {cost}"

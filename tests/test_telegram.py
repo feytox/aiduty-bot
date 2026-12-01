@@ -9,7 +9,9 @@ from aiduty.core.triage import Triage, Verdict
 
 from .test_investigation import REPORT
 
-RUN = RunInfo(Usage(model_calls=1, input_tokens=900, output_tokens=100, cost_rub=0.05), "http://t")
+RUN = RunInfo(
+    Usage("RUB", model_calls=1, input_tokens=900, output_tokens=100, cost=0.05), "http://t"
+)
 
 
 def test_card_shows_verdict_alerts_and_cost(firing_group: AlertGroup) -> None:
@@ -19,7 +21,7 @@ def test_card_shows_verdict_alerts_and_cost(firing_group: AlertGroup) -> None:
     assert "<b>ProbeFailing</b> (critical)" in text
     assert "<b>Вердикт:</b> фикс одной командой" in text
     assert "Больше половины проверок редиректа падают (Успешных проверок за 2 минуты: 0%)" in text
-    assert 'вызовов модели 1, токенов 1000, 0.05 руб. <a href="http://t">Трейс</a>' in text
+    assert 'вызовов модели 1, токенов 1000, 0.05 RUB. <a href="http://t">Трейс</a>' in text
 
 
 def test_card_without_triage_asks_for_a_human(firing_group: AlertGroup) -> None:
