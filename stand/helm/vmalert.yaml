@@ -9,15 +9,16 @@ server:
     alerts:
       groups:
         - name: shortener
+          interval: 15s
           rules:
             - alert: ProbeFailing
-              expr: avg_over_time(probe_success{job="blackbox-redirect"}[2m]) < 0.5
-              for: 1m
+              expr: avg_over_time(probe_success{job="blackbox-redirect"}[1m]) < 0.5
+              for: 30s
               labels:
                 severity: critical
               annotations:
                 summary: Больше половины проверок редиректа падают
-                description: "Успешных проверок за 2 минуты: {{ $value | humanizePercentage }}"
+                description: "Успешных проверок за минуту: {{ $value | humanizePercentage }}"
             - alert: ProbeMissing
               expr: absent(probe_success{job="blackbox-redirect"})
               for: 2m
@@ -27,23 +28,23 @@ server:
                 summary: Нет результатов проверки редиректа, доступность никто не отслеживает
             - alert: LinkCreateErrors
               expr: |
-                sum(increase(shortener_links_create_failed_total[5m]))
-                  / (sum(increase(shortener_links_created_total[5m])) + sum(increase(shortener_links_create_failed_total[5m])))
+                sum(increase(shortener_links_create_failed_total[2m]))
+                  / (sum(increase(shortener_links_created_total[2m])) + sum(increase(shortener_links_create_failed_total[2m])))
                   > 0.1
                 and on()
-                (sum(increase(shortener_links_created_total[5m])) + sum(increase(shortener_links_create_failed_total[5m]))) >= 10
-              for: 1m
+                (sum(increase(shortener_links_created_total[2m])) + sum(increase(shortener_links_create_failed_total[2m]))) >= 10
+              for: 30s
               labels:
                 severity: warning
               annotations:
                 summary: Больше 10% созданий ссылок завершаются ошибкой
-                description: "Доля ошибок за 5 минут: {{ $value | humanizePercentage }}"
+                description: "Доля ошибок за 2 минуты: {{ $value | humanizePercentage }}"
             - alert: ApiCpuNearLimit
               expr: |
-                rate(process_cpu_seconds_total{app="api"}[2m])
+                rate(process_cpu_seconds_total{app="api"}[1m])
                   / on(namespace, pod) (container_spec_cpu_quota / container_spec_cpu_period)
                   > 0.8
-              for: 5m
+              for: 1m
               labels:
                 severity: warning
               annotations:
@@ -78,7 +79,7 @@ alertmanager:
     route:
       receiver: agent
       group_by: [alertname]
-      group_wait: 30s
+      group_wait: 10s
       group_interval: 5m
       repeat_interval: 4h
     receivers:
