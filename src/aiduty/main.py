@@ -14,6 +14,7 @@ from aiduty.config import Settings
 from aiduty.core.chat import ChatPort
 from aiduty.core.duty import DutyDesk
 from aiduty.core.investigation import Investigator
+from aiduty.core.retries import RetryPolicy
 from aiduty.core.triage import Triager
 from aiduty.infra.llm import create_model
 from aiduty.infra.postgres import PostgresIncidentStore
@@ -40,13 +41,15 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         await checkpointer.setup()
         bot = await stack.enter_async_context(telegram_bot(settings))
         chat: ChatPort = telegram.TelegramChat(bot, settings.telegram_chat_id) if bot else LogChat()
+        retry = RetryPolicy(settings.llm_max_retries)
         desk = DutyDesk(
             store=store,
-            triager=Triager(create_model(settings, "cheap")),
+            triager=Triager(create_model(settings, "cheap"), retry),
             investigator=Investigator(
                 create_model(settings, "strong"),
                 toolbox_shell(settings),
                 settings.investigation_model_calls,
+                retry,
                 checkpointer,
             ),
             chat=chat,

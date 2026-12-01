@@ -11,7 +11,7 @@ from aiduty.core.triage import Triager, Verdict
 from aiduty.infra.tracing import Tracing
 
 from .fakes import MemoryIncidentStore, RecordingChat
-from .support import alertmanager_payload, scripted, tool_call
+from .support import NO_WAIT, alertmanager_payload, scripted, tool_call
 from .test_investigation import REPORT
 
 
@@ -27,8 +27,11 @@ def make_desk(
         scripted(investigation_replies or []),
         ShellToolMiddleware(tool_name=SHELL_TOOL, shell_command=["bash"]),
         model_calls=3,
+        retry=NO_WAIT,
     )
-    desk = DutyDesk(store, Triager(scripted(triage_replies)), investigator, chat, Tracing())
+    desk = DutyDesk(
+        store, Triager(scripted(triage_replies), NO_WAIT), investigator, chat, Tracing()
+    )
     return desk, store, chat
 
 

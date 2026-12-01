@@ -8,6 +8,7 @@ from langchain_core.runnables import RunnableConfig
 from pydantic import BaseModel, Field
 
 from .alerts import AlertGroup
+from .retries import RetryPolicy
 
 SYSTEM_PROMPT = """\
 You triage monitoring alerts for the on-call developer of a URL shortener running in Kubernetes.
@@ -48,8 +49,8 @@ def render_request(group: AlertGroup, open_incidents: Sequence[OpenIncident]) ->
 
 
 class Triager:
-    def __init__(self, model: BaseChatModel) -> None:
-        self._model = model.with_structured_output(Triage, method="function_calling")
+    def __init__(self, model: BaseChatModel, retry: RetryPolicy) -> None:
+        self._model = retry.wrap(model.with_structured_output(Triage, method="function_calling"))
 
     async def classify(
         self,

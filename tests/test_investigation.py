@@ -9,7 +9,7 @@ from pydantic import Field
 from aiduty.core.alerts import AlertGroup
 from aiduty.core.investigation import SHELL_TOOL, CauseCategory, Investigator
 
-from .support import ScriptedChatModel, scripted, tool_call
+from .support import NO_WAIT, ScriptedChatModel, rate_limited_once, scripted, tool_call
 
 REPORT = {
     "component": "api-blue",
@@ -40,9 +40,9 @@ async def test_runs_commands_and_returns_report(firing_group: AlertGroup) -> Non
             tool_call("Report", "c2", **REPORT),
         ]
     )
-    investigation = await Investigator(model, local_shell(), model_calls=5).investigate(
-        firing_group, None, "thread"
-    )
+    investigation = await Investigator(
+        model, local_shell(), model_calls=5, retry=NO_WAIT
+    ).investigate(firing_group, None, "thread")
     assert investigation.completed
     assert investigation.report.cause_category == CauseCategory.MISCONFIGURATION
     outputs = [m.content for m in investigation.messages if isinstance(m, ToolMessage)]
@@ -57,9 +57,9 @@ async def test_stops_at_model_call_limit(firing_group: AlertGroup) -> None:
             tool_call(SHELL_TOOL, "c2", command="true"),
         ]
     )
-    investigation = await Investigator(model, local_shell(), model_calls=1).investigate(
-        firing_group, None, "thread"
-    )
+    investigation = await Investigator(
+        model, local_shell(), model_calls=1, retry=NO_WAIT
+    ).investigate(firing_group, None, "thread")
     assert not investigation.completed
     assert investigation.report.cause_category == CauseCategory.UNKNOWN
     assert shell_calls(investigation.messages) == ["true"]
@@ -79,8 +79,16 @@ async def test_last_call_can_only_write_the_report(firing_group: AlertGroup) -> 
             [tool_call(SHELL_TOOL, "c1", command="true"), tool_call("Report", "c2", **REPORT)]
         )
     )
-    investigation = await Investigator(model, local_shell(), model_calls=2).investigate(
-        firing_group, None, "thread"
-    )
+    investigation = await Investigator(
+        model, local_shell(), model_calls=2, retry=NO_WAIT
+    ).investigate(firing_group, None, "thread")
     assert investigation.completed
     assert model.bound_tools == [[SHELL_TOOL, "Report"], ["Report"]]
+
+
+async def test_retries_a_rate_limited_model_call(firing_group: AlertGroup) -> None:
+    model = rate_limited_once([tool_call("Report", "c1", **REPORT)])
+    investigation = await Investigator(
+        model, local_shell(), model_calls=2, retry=NO_WAIT
+    ).investigate(firing_group, None, "thread")
+    assert investigation.completed

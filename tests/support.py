@@ -1,10 +1,16 @@
 from collections.abc import Iterable
 from typing import Any
 
+from langchain_core.exceptions import ModelRateLimitError
 from langchain_core.language_models import LanguageModelInput
 from langchain_core.language_models.fake_chat_models import GenericFakeChatModel
 from langchain_core.messages import AIMessage, BaseMessage
+from langchain_core.outputs import ChatResult
 from langchain_core.runnables import Runnable
+
+from aiduty.core.retries import RetryPolicy
+
+NO_WAIT = RetryPolicy(retries=1, max_delay=0)
 
 
 class ScriptedChatModel(GenericFakeChatModel):
@@ -12,8 +18,22 @@ class ScriptedChatModel(GenericFakeChatModel):
         return self.bind(tools=tools, **kwargs)
 
 
+class RateLimitedOnceChatModel(ScriptedChatModel):
+    limited: bool = True
+
+    def _generate(self, *args: Any, **kwargs: Any) -> ChatResult:
+        if self.limited:
+            self.limited = False
+            raise ModelRateLimitError("429 Too Many Requests")
+        return super()._generate(*args, **kwargs)
+
+
 def scripted(replies: Iterable[AIMessage]) -> ScriptedChatModel:
     return ScriptedChatModel(messages=iter(list(replies)))
+
+
+def rate_limited_once(replies: Iterable[AIMessage]) -> ScriptedChatModel:
+    return RateLimitedOnceChatModel(messages=iter(list(replies)))
 
 
 def tool_call(name: str, call_id: str, **args: Any) -> AIMessage:

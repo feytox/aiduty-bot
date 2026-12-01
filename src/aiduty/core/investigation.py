@@ -17,6 +17,7 @@ from langgraph.checkpoint.base import BaseCheckpointSaver
 from pydantic import BaseModel, Field
 
 from .alerts import AlertGroup
+from .retries import RetryPolicy
 from .triage import Triage
 
 SHELL_TOOL = "shell"
@@ -137,6 +138,7 @@ class Investigator:
         model: BaseChatModel,
         shell: AgentMiddleware,
         model_calls: int,
+        retry: RetryPolicy,
         checkpointer: BaseCheckpointSaver | None = None,
     ) -> None:
         self._model_calls = model_calls
@@ -147,6 +149,7 @@ class Investigator:
                 shell,
                 ReportOnLastCall(model_calls),
                 ModelCallLimitMiddleware(run_limit=model_calls, exit_behavior="end"),
+                retry.middleware(),
             ],
             response_format=ToolStrategy(Report),
             checkpointer=checkpointer,

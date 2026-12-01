@@ -9,6 +9,7 @@ from pathlib import Path
 from aiduty.config import AgentSettings
 from aiduty.core.alerts import AlertGroup
 from aiduty.core.investigation import Investigator
+from aiduty.core.retries import RetryPolicy
 from aiduty.core.triage import Triager
 from aiduty.infra.llm import create_model
 from aiduty.infra.toolbox import toolbox_shell
@@ -28,11 +29,13 @@ QUIET_TIMEOUT_SECONDS = 600
 class Agent:
     def __init__(self, settings: AgentSettings, tracing: Tracing) -> None:
         self.tracing = tracing
-        self.triager = Triager(create_model(settings, "cheap"))
+        retry = RetryPolicy(settings.llm_max_retries)
+        self.triager = Triager(create_model(settings, "cheap"), retry)
         self.investigator = Investigator(
             create_model(settings, "strong"),
             toolbox_shell(settings),
             settings.investigation_model_calls,
+            retry,
         )
 
     async def trial(

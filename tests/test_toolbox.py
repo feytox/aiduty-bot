@@ -5,7 +5,7 @@ from aiduty.core.alerts import AlertGroup
 from aiduty.core.investigation import SHELL_TOOL, Investigator
 from aiduty.infra.toolbox import NEWLINE_BEFORE_DONE_MARKER
 
-from .support import scripted, tool_call
+from .support import NO_WAIT, scripted, tool_call
 from .test_investigation import REPORT
 
 
@@ -22,7 +22,7 @@ async def test_output_without_trailing_newline_does_not_hang(firing_group: Alert
             tool_call("Report", "c2", **REPORT),
         ]
     )
-    investigation = await Investigator(model, shell, model_calls=3).investigate(
+    investigation = await Investigator(model, shell, model_calls=3, retry=NO_WAIT).investigate(
         firing_group, None, "thread"
     )
     [output] = [
