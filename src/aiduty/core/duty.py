@@ -11,7 +11,7 @@ from .chat import ChatPort
 from .incidents import Incident, IncidentStore
 from .investigation import Investigator
 from .telemetry import RunInfo, Tracer
-from .triage import Triage, Triager, Verdict
+from .triage import Triage, Triager
 
 log = logging.getLogger(__name__)
 
@@ -97,14 +97,10 @@ class DutyDesk:
             item.as_open() for item in await self._store.open_incidents() if item.id != incident.id
         ]
         try:
-            triage = await self._triager.classify(incident.group, others, config)
+            return await self._triager.classify(incident.group, others, config)
         except Exception:
             log.exception("incident %s: triage failed", incident.id)
             return None
-        known = {item.id for item in others}
-        if triage.verdict == Verdict.DUPLICATE and triage.duplicate_of not in known:
-            return triage.model_copy(update={"verdict": Verdict.NEEDS_HUMAN})
-        return triage
 
     async def _close_stale(self, group: AlertGroup) -> None:
         current = await self._store.firing(group.group_key)

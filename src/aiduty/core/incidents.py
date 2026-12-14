@@ -7,7 +7,7 @@ from pydantic import BaseModel
 
 from .alerts import AlertGroup, Status
 from .investigation import Report
-from .triage import OpenIncident, Triage, Verdict
+from .triage import InvestigationMode, OpenIncident, Triage, investigation_mode
 
 
 class InvestigationState(StrEnum):
@@ -33,9 +33,7 @@ class Incident(BaseModel):
 
     @property
     def auto_investigate(self) -> bool:
-        return self.group.severity == "critical" and (
-            self.triage is None or self.triage.verdict in {Verdict.QUICK_FIX, Verdict.NEEDS_HUMAN}
-        )
+        return investigation_mode(self.group, self.triage) == InvestigationMode.AUTO
 
     def as_open(self) -> OpenIncident:
         return OpenIncident(

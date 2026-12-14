@@ -1,6 +1,7 @@
 from dataclasses import dataclass
 
 from aiduty.core.investigation import CauseCategory
+from aiduty.core.triage import OpenIncident
 
 SHORTENER = ["-n", "shortener"]
 PSQL = [
@@ -25,6 +26,7 @@ class Scenario:
     revert: list[list[str]]
     components: tuple[str, ...]
     categories: tuple[CauseCategory, ...]
+    open_incidents: tuple[OpenIncident, ...] = ()
 
 
 def psql(statement: str) -> list[str]:

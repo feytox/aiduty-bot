@@ -35,11 +35,31 @@ class Verdict(StrEnum):
     NEEDS_HUMAN = "needs_human"
 
 
+class InvestigationMode(StrEnum):
+    AUTO = "auto"
+    MANUAL = "manual"
+    SKIP = "skip"
+
+
 class Triage(BaseModel):
     verdict: Verdict
     summary: str = Field(description="What is happening, for the chat card.")
     reason: str = Field(description="Why this verdict.")
     duplicate_of: str | None = Field(default=None, description="Open incident id if duplicate.")
+
+    @property
+    def actionable(self) -> bool:
+        return self.verdict in {Verdict.QUICK_FIX, Verdict.NEEDS_HUMAN}
+
+
+def investigation_mode(group: AlertGroup, triage: Triage | None) -> InvestigationMode:
+    if triage is not None and not triage.actionable:
+        return InvestigationMode.SKIP
+    if group.severity == "critical":
+        return InvestigationMode.AUTO
+    if group.severity == "warning":
+        return InvestigationMode.MANUAL
+    return InvestigationMode.SKIP
 
 
 @dataclass(frozen=True)
@@ -70,7 +90,12 @@ class Triager:
             HumanMessage(render_request(group, open_incidents)),
         ]
         try:
-            return await self._model.ainvoke(messages, config=config)
+            triage = await self._model.ainvoke(messages, config=config)
         except (ValidationError, OutputParserException):
             messages.append(HumanMessage(FORMAT_CORRECTION))
-        return await self._model.ainvoke(messages, config=config)
+            triage = await self._model.ainvoke(messages, config=config)
+        if triage.verdict == Verdict.DUPLICATE and not any(
+            item.id == triage.duplicate_of for item in open_incidents
+        ):
+            return triage.model_copy(update={"verdict": Verdict.NEEDS_HUMAN, "duplicate_of": None})
+        return triage

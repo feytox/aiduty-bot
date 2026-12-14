@@ -1,8 +1,7 @@
 import argparse
 import asyncio
-import json
 import subprocess
-from dataclasses import asdict
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -10,14 +9,14 @@ from aiduty.config import AgentSettings
 from aiduty.core.alerts import AlertGroup
 from aiduty.core.investigation import Investigator
 from aiduty.core.retries import RetryPolicy
-from aiduty.core.triage import Triager
+from aiduty.core.triage import InvestigationMode, Triager, investigation_mode
 from aiduty.infra.llm import create_model
 from aiduty.infra.toolbox import toolbox_shell
 from aiduty.infra.tracing import Tracing, tracing_from
 
 from . import stand
 from .scenarios import SCENARIOS, Scenario
-from .score import ACTIONABLE, Trial, rca_correct, summarize
+from .score import Trial, rca_correct, summarize
 
 RESULTS_DIR = Path(__file__).parent / "results"
 RESULTS_TABLE = Path(__file__).parent / "results.tsv"
@@ -26,63 +25,70 @@ ALERT_TIMEOUT_SECONDS = 900
 QUIET_TIMEOUT_SECONDS = 600
 
 
+@dataclass
 class Agent:
-    def __init__(self, settings: AgentSettings, tracing: Tracing) -> None:
-        self.tracing = tracing
+    triager: Triager
+    investigator: Investigator
+    tracing: Tracing
+
+    @classmethod
+    def from_settings(cls, settings: AgentSettings) -> "Agent":
         retry = RetryPolicy(settings.llm_max_retries)
-        self.triager = Triager(create_model(settings, "cheap"), retry)
-        self.investigator = Investigator(
-            create_model(settings, "strong"),
-            toolbox_shell(settings),
-            settings.investigation_model_calls,
-            retry,
+        return cls(
+            triager=Triager(create_model(settings, "cheap"), retry),
+            investigator=Investigator(
+                create_model(settings, "strong"),
+                toolbox_shell(settings),
+                settings.investigation_model_calls,
+                retry,
+            ),
+            tracing=tracing_from(settings),
         )
 
-    async def trial(
-        self, run_id: str, scenario: Scenario, index: int, group: AlertGroup
-    ) -> tuple[Trial, dict]:
-        try:
-            return await self._trial(run_id, scenario, index, group)
-        except Exception as error:
-            trial = Trial(scenario.id, False, False, False, 0, 0.0, error=repr(error))
-            return trial, {**asdict(trial), "run_id": run_id, "trial": index}
-
-    async def _trial(
-        self, run_id: str, scenario: Scenario, index: int, group: AlertGroup
-    ) -> tuple[Trial, dict]:
+    async def trial(self, run_id: str, scenario: Scenario, index: int, group: AlertGroup) -> Trial:
         session = f"eval-{run_id}-{scenario.id}-{index}"
         tags = ["eval", scenario.id]
-        with self.tracing.run("triage", session, tags) as triage_run:
-            triage = await self.triager.classify(group, [], triage_run.config)
-        with self.tracing.run("investigation", session, tags) as traced:
-            investigation = await self.investigator.investigate(
-                group, triage, session, traced.config
-            )
-        correct = rca_correct(investigation.report, scenario)
-        expected = f"{'|'.join(scenario.components)} / {'|'.join(scenario.categories)}"
-        self.tracing.score(traced.trace_id, "rca_correct", correct, f"expected {expected}")
+        triage_error = None
+        with self.tracing.run("triage", session, tags) as run:
+            try:
+                triage = await self.triager.classify(group, scenario.open_incidents, run.config)
+            except Exception as error:
+                triage = None
+                triage_error = repr(error)
         trial = Trial(
+            run_id=run_id,
             scenario=scenario.id,
-            rca_correct=correct,
-            triage_actionable=triage.verdict in ACTIONABLE,
-            completed=investigation.completed,
-            model_calls=traced.usage.model_calls,
-            cost=traced.usage.cost + triage_run.usage.cost,
+            trial=index,
+            triage=triage,
+            triage_error=triage_error,
+            triage_trace_url=self.tracing.trace_url(run.trace_id),
+            triage_usage=run.usage,
+            mode=investigation_mode(group, triage),
         )
-        return trial, {
-            **asdict(trial),
-            "run_id": run_id,
-            "trial": index,
-            "triage": triage.model_dump(mode="json"),
-            "report": investigation.report.model_dump(mode="json"),
-            "trace_url": self.tracing.trace_url(traced.trace_id),
-        }
+        if trial.mode == InvestigationMode.SKIP:
+            return trial
+
+        with self.tracing.run("investigation", session, tags) as run:
+            try:
+                investigation = await self.investigator.investigate(
+                    group, triage, session, run.config
+                )
+            except Exception as error:
+                trial.investigation_error = repr(error)
+            else:
+                trial.report = investigation.report
+                trial.completed = investigation.completed
+                trial.rca_correct = rca_correct(investigation.report, scenario)
+        trial.investigation_trace_url = self.tracing.trace_url(run.trace_id)
+        trial.investigation_usage = run.usage
+        expected = f"{'|'.join(scenario.components)} / {'|'.join(scenario.categories)}"
+        self.tracing.score(run.trace_id, "rca_correct", trial.rca_correct, f"expected {expected}")
+        return trial
 
 
 async def evaluate(scenarios: list[Scenario], runs: int, agent: Agent | None) -> None:
     run_id = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
     trials: list[Trial] = []
-    records: list[dict] = []
     with stand.traffic():
         for scenario in scenarios:
             print(f"{scenario.id}: waiting for a quiet stand", flush=True)
@@ -97,21 +103,23 @@ async def evaluate(scenarios: list[Scenario], runs: int, agent: Agent | None) ->
                     print(f"{scenario.id}: {scenario.alert} fired, skipping the agent")
                     continue
                 for index in range(1, runs + 1):
-                    trial, record = await agent.trial(run_id, scenario, index, group)
-                    error = f" error={trial.error}" if trial.error else ""
-                    print(f"{scenario.id} #{index}: rca_correct={trial.rca_correct}{error}")
+                    trial = await agent.trial(run_id, scenario, index, group)
                     trials.append(trial)
-                    records.append(record)
+                    print(f"{scenario.id} #{index}: {trial.mode} rca_correct={trial.rca_correct}")
+                    if trial.triage_error:
+                        print(f"triage_error={trial.triage_error}")
+                    if trial.investigation_error:
+                        print(f"investigation_error={trial.investigation_error}")
     if agent:
         agent.tracing.flush()
-        save(run_id, trials, records, agent.tracing.currency)
+        save(run_id, trials, agent.tracing.currency)
 
 
-def save(run_id: str, trials: list[Trial], records: list[dict], currency: str) -> None:
+def save(run_id: str, trials: list[Trial], currency: str) -> None:
     RESULTS_DIR.mkdir(exist_ok=True)
     with (RESULTS_DIR / f"{run_id}.jsonl").open("w") as file:
-        for record in records:
-            file.write(json.dumps(record, ensure_ascii=False) + "\n")
+        for trial in trials:
+            file.write(trial.model_dump_json() + "\n")
     summary = summarize(trials, currency)
     print("\n".join(summary.lines()))
     commit = subprocess.run(
@@ -143,7 +151,7 @@ def main() -> None:
     agent = None
     if not args.stand_only:
         settings = AgentSettings(kubeconfig=AGENT_KUBECONFIG)
-        agent = Agent(settings, tracing_from(settings))
+        agent = Agent.from_settings(settings)
     asyncio.run(evaluate(scenarios, args.runs, agent))
 
 
