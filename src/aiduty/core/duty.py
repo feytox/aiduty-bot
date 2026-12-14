@@ -15,9 +15,6 @@ from .triage import Triage, Triager, Verdict
 
 log = logging.getLogger(__name__)
 
-AUTO_INVESTIGATE_SEVERITY = "critical"
-AUTO_INVESTIGATE_VERDICTS = {Verdict.QUICK_FIX, Verdict.NEEDS_HUMAN}
-
 
 class DutyDesk:
     def __init__(
@@ -38,8 +35,12 @@ class DutyDesk:
     def submit(self, group: AlertGroup) -> None:
         self._spawn(self.handle(group))
 
-    def request_investigation(self, incident_id: UUID) -> None:
-        self._spawn(self.investigate(incident_id))
+    async def request_investigation(self, incident_id: UUID) -> bool:
+        incident = await self._store.start_investigation(incident_id)
+        if incident is None:
+            return False
+        self._spawn(self._investigate(incident))
+        return True
 
     async def handle(self, group: AlertGroup) -> None:
         if group.status == "resolved":
@@ -51,16 +52,14 @@ class DutyDesk:
             log.info("incident %s: notification for an open incident", incident.id)
             return
         incident = await self._triage(incident)
-        if self._auto_investigate(incident):
-            await self.investigate(incident.id)
+        if incident.auto_investigate:
+            started = await self._store.start_investigation(incident.id)
+            if started is not None:
+                await self._investigate(started)
 
-    async def investigate(self, incident_id: UUID) -> None:
-        incident = await self._store.start_investigation(incident_id)
-        if incident is None:
-            log.info("incident %s: investigation is already running", incident_id)
-            return
-        await self._chat.investigation_started(incident)
+    async def _investigate(self, incident: Incident) -> None:
         try:
+            await self._chat.investigation_started(incident)
             with self._tracing.run("investigation", str(incident.id), [incident.title]) as traced:
                 investigation = await self._investigator.investigate(
                     incident.group, incident.triage, f"{incident.id}:investigation", traced.config
@@ -123,14 +122,6 @@ class DutyDesk:
             log.info("incident %s: resolved before it reached the chat", incident.id)
             return
         await self._chat.resolved(incident)
-
-    @staticmethod
-    def _auto_investigate(incident: Incident) -> bool:
-        return (
-            incident.group.severity == AUTO_INVESTIGATE_SEVERITY
-            and incident.triage is not None
-            and incident.triage.verdict in AUTO_INVESTIGATE_VERDICTS
-        )
 
     def _spawn(self, job: Coroutine[Any, Any, None]) -> None:
         task = asyncio.create_task(self._logged(job))

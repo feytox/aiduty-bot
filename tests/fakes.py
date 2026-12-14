@@ -51,7 +51,9 @@ class MemoryIncidentStore:
 
     async def start_investigation(self, incident_id: UUID) -> Incident | None:
         incident = self.incidents.get(incident_id)
-        if incident is None or incident.investigation == InvestigationState.RUNNING:
+        if incident is None or incident.status != "firing":
+            return None
+        if incident.investigation not in {InvestigationState.NONE, InvestigationState.FAILED}:
             return None
         return self._update(incident_id, investigation=InvestigationState.RUNNING)
 

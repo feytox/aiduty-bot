@@ -64,6 +64,7 @@ async def test_critical_is_investigated_right_away() -> None:
     assert chat.kinds == ["announce", "started", "report"]
     assert incident.investigation == InvestigationState.DONE
     assert incident.report is not None and incident.report.component == "api-blue"
+    assert not await desk.request_investigation(incident.id)
 
 
 async def test_critical_noise_is_not_investigated() -> None:
@@ -97,11 +98,21 @@ async def test_duplicate_of_unknown_incident_needs_a_human() -> None:
 
 
 async def test_failed_triage_still_announces() -> None:
-    desk, store, chat = make_desk([AIMessage(content="not a tool call")])
+    desk, store, chat = make_desk([AIMessage(content="not a tool call")] * 2)
     await desk.handle(group())
     [incident] = store.incidents.values()
     assert chat.kinds == ["announce"]
     assert incident.triage is None
+
+
+async def test_critical_is_investigated_even_if_triage_fails_twice() -> None:
+    desk, store, chat = make_desk(
+        [AIMessage(content="not a tool call")] * 2, [tool_call("Report", "r", **REPORT)]
+    )
+    await desk.handle(group(severity="critical"))
+    [incident] = store.incidents.values()
+    assert incident.triage is None
+    assert chat.kinds == ["announce", "started", "report"]
 
 
 async def test_resolved_notification_closes_the_incident() -> None:
@@ -126,5 +137,5 @@ async def test_investigation_runs_once_at_a_time() -> None:
     await desk.handle(group())
     [incident] = store.incidents.values()
     await store.start_investigation(incident.id)
-    await desk.investigate(incident.id)
+    assert not await desk.request_investigation(incident.id)
     assert "started" not in chat.kinds

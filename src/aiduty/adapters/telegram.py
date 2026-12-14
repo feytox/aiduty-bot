@@ -54,9 +54,9 @@ class InvestigateCallback(CallbackData, prefix="investigate"):
     incident_id: UUID
 
 
-def investigate_keyboard(incident_id: UUID) -> InlineKeyboardMarkup:
+def investigate_keyboard(incident_id: UUID, text: str = "Расследовать") -> InlineKeyboardMarkup:
     button = InlineKeyboardButton(
-        text="Расследовать",
+        text=text,
         callback_data=InvestigateCallback(incident_id=incident_id).pack(),
         style="primary",
     )
@@ -143,7 +143,7 @@ class TelegramChat:
         await self._send(
             topic.message_thread_id,
             card(incident, run),
-            reply_markup=investigate_keyboard(incident.id),
+            reply_markup=None if incident.auto_investigate else investigate_keyboard(incident.id),
         )
         return str(topic.message_thread_id)
 
@@ -155,7 +155,9 @@ class TelegramChat:
 
     async def investigation_failed(self, incident: Incident) -> None:
         await self._send(
-            self._thread(incident), Text("Расследование упало, подробности в логах агента.")
+            self._thread(incident),
+            Text("Расследование упало, подробности в логах агента."),
+            reply_markup=investigate_keyboard(incident.id, "Повторить расследование"),
         )
 
     async def resolved(self, incident: Incident) -> None:
@@ -189,7 +191,9 @@ def build_router(desk: DutyDesk, chat_id: int, allowed_user_ids: frozenset[int])
         if query.from_user.id not in allowed_user_ids:
             await query.answer("Запускать расследование могут только дежурные.", show_alert=True)
             return
-        desk.request_investigation(callback_data.incident_id)
+        if not await desk.request_investigation(callback_data.incident_id):
+            await query.answer("Расследование уже запущено, завершено или алерт закрыт.")
+            return
         await query.answer("Запускаю расследование")
         if isinstance(query.message, Message):
             await query.message.edit_reply_markup(reply_markup=started_keyboard())

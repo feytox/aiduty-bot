@@ -66,6 +66,7 @@ async def test_saves_triage_thread_and_report(store: PostgresIncidentStore) -> N
     assert await store.start_investigation(incident.id) is not None
     assert await store.start_investigation(incident.id) is None
     await store.finish_investigation(incident.id, Report.model_validate(REPORT))
+    assert await store.start_investigation(incident.id) is None
     saved = await store.get(incident.id)
     assert saved is not None
     assert saved.triage is not None and saved.triage.verdict == Verdict.NOISE
@@ -73,3 +74,13 @@ async def test_saves_triage_thread_and_report(store: PostgresIncidentStore) -> N
     assert saved.investigation == InvestigationState.DONE
     assert saved.report is not None and saved.report.component == "api-blue"
     assert saved.group.title == "ProbeFailing"
+
+
+async def test_retry_only_while_alert_is_firing(store: PostgresIncidentStore) -> None:
+    incident, _ = await store.record_firing(group())
+    assert await store.start_investigation(incident.id) is not None
+    await store.finish_investigation(incident.id, None)
+    assert await store.start_investigation(incident.id) is not None
+    await store.finish_investigation(incident.id, None)
+    await store.resolve(group("resolved"))
+    assert await store.start_investigation(incident.id) is None

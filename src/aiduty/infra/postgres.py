@@ -115,7 +115,7 @@ class PostgresIncidentStore:
         row = await self._fetch(
             """
             UPDATE incidents SET investigation = 'running', updated_at = now()
-            WHERE id = %s AND investigation <> 'running'
+            WHERE id = %s AND status = 'firing' AND investigation IN ('none', 'failed')
             RETURNING *
             """,
             (incident_id,),

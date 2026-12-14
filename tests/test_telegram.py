@@ -1,12 +1,22 @@
+from unittest.mock import AsyncMock
 from uuid import uuid4
 
-from aiduty.adapters.telegram import InvestigateCallback, card, investigate_keyboard, report_message
+from aiogram import Bot
+
+from aiduty.adapters.telegram import (
+    InvestigateCallback,
+    TelegramChat,
+    card,
+    investigate_keyboard,
+    report_message,
+)
 from aiduty.core.alerts import AlertGroup
 from aiduty.core.incidents import Incident
 from aiduty.core.investigation import Investigation, Report
 from aiduty.core.telemetry import RunInfo, Usage
 from aiduty.core.triage import Triage, Verdict
 
+from .support import alertmanager_payload
 from .test_investigation import REPORT
 
 RUN = RunInfo(
@@ -42,3 +52,26 @@ def test_investigate_button_round_trips_incident_id() -> None:
     [[button]] = investigate_keyboard(incident_id).inline_keyboard
     assert button.callback_data is not None
     assert InvestigateCallback.unpack(button.callback_data).incident_id == incident_id
+
+
+async def test_auto_investigation_offers_retry_only_after_failure(firing_group: AlertGroup) -> None:
+    bot = AsyncMock(spec=Bot)
+    bot.create_forum_topic.return_value.message_thread_id = 42
+    chat = TelegramChat(bot, 1)
+    triage = Triage(verdict=Verdict.NEEDS_HUMAN, summary="s", reason="r")
+    incident = Incident(id=uuid4(), status="firing", group=firing_group, triage=triage)
+    incident.chat_thread = await chat.announce(incident, RUN)
+    assert bot.send_message.call_args.kwargs["reply_markup"] is None
+    await chat.investigation_failed(incident)
+    [[button]] = bot.send_message.call_args.kwargs["reply_markup"].inline_keyboard
+    assert button.text == "Повторить расследование"
+    assert InvestigateCallback.unpack(button.callback_data).incident_id == incident.id
+
+
+async def test_warning_keeps_manual_start_when_triage_fails() -> None:
+    bot = AsyncMock(spec=Bot)
+    bot.create_forum_topic.return_value.message_thread_id = 42
+    group = AlertGroup.model_validate(alertmanager_payload(severity="warning"))
+    incident = Incident(id=uuid4(), status="firing", group=group)
+    await TelegramChat(bot, 1).announce(incident, RUN)
+    assert bot.send_message.call_args.kwargs["reply_markup"] == investigate_keyboard(incident.id)
