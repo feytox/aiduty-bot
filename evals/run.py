@@ -1,7 +1,5 @@
 import argparse
 import asyncio
-import csv
-import subprocess
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -19,11 +17,10 @@ from aiduty.infra.toolbox import toolbox_shell
 from aiduty.infra.tracing import Tracing, tracing_from
 
 from . import stand
+from .results import RUN_ID_FORMAT, save, session_id
 from .scenarios import SCENARIOS, Fault, Scenario, TriageCase
-from .score import CommandResult, Trial, format_metric, rca_correct, summarize
+from .score import CommandResult, Trial, rca_correct
 
-RESULTS_DIR = Path(__file__).parent / "results"
-RESULTS_TABLE = Path(__file__).parent / "results.tsv"
 AGENT_KUBECONFIG = Path(".kube/agent.yaml")
 
 
@@ -62,7 +59,7 @@ class Agent:
         )
 
     async def trial(self, run_id: str, scenario: Scenario, index: int, group: AlertGroup) -> Trial:
-        session = f"eval-{run_id}-{scenario.id}-{index}"
+        session = session_id(run_id, scenario.id, index)
         tags = ["eval", scenario.id]
         triage_error = None
         with self.tracing.run("triage", session, tags) as run:
@@ -128,7 +125,7 @@ class Agent:
 
 
 async def evaluate(scenarios: list[Scenario], runs: int, agent: Agent | None) -> None:
-    run_id = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
+    run_id = datetime.now(UTC).strftime(RUN_ID_FORMAT)
     trials: list[Trial] = []
     faults = [s for s in scenarios if isinstance(s, Fault)]
     if faults:
@@ -147,35 +144,6 @@ async def evaluate(scenarios: list[Scenario], runs: int, agent: Agent | None) ->
             trials.extend(await agent.trials(run_id, case, case.group(), runs))
     agent.tracing.flush()
     save(run_id, trials, agent.tracing.currency)
-
-
-def save(run_id: str, trials: list[Trial], currency: str) -> None:
-    RESULTS_DIR.mkdir(exist_ok=True)
-    with (RESULTS_DIR / f"{run_id}.jsonl").open("w") as file:
-        for trial in trials:
-            file.write(trial.model_dump_json() + "\n")
-    summary = summarize(trials, currency)
-    print("\n".join(summary.lines()))
-    commit = subprocess.run(
-        ["git", "rev-parse", "--short", "HEAD"], capture_output=True, text=True, check=True
-    ).stdout.strip()
-    row = {
-        "run_id": run_id,
-        "commit": commit,
-        "trials": summary.trials,
-        "rca_accuracy": format_metric(summary.rca_accuracy),
-        "triage_actionable": format_metric(summary.triage_actionable_rate),
-        "model_calls": format_metric(summary.mean_model_calls),
-        "cost": f"{summary.mean_cost:.4g}",
-        "currency": summary.currency,
-        "triage_accuracy": format_metric(summary.triage_accuracy),
-        "unnecessary_investigation_rate": format_metric(summary.unnecessary_investigation_rate),
-    }
-    with RESULTS_TABLE.open("a", newline="") as table:
-        writer = csv.DictWriter(table, fieldnames=list(row), delimiter="\t", lineterminator="\n")
-        if table.tell() == 0:
-            writer.writeheader()
-        writer.writerow(row)
 
 
 def main() -> None:

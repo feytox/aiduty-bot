@@ -1,4 +1,4 @@
-.PHONY: up down logs fmt lint test eval eval-stand stand stand-cluster stand-images stand-down
+.PHONY: up down logs fmt lint test eval eval-judge eval-stand stand stand-cluster stand-images stand-down
 
 GENERATED := LANGFUSE_USER_PASSWORD POSTGRES_PASSWORD CLICKHOUSE_PASSWORD MINIO_PASSWORD \
 	REDIS_PASSWORD LANGFUSE_SALT LANGFUSE_ENCRYPTION_KEY LANGFUSE_NEXTAUTH_SECRET ALERTMANAGER_TOKEN
@@ -28,6 +28,9 @@ logs:
 eval: $(AGENT_KUBECONFIG)
 	docker compose stop agent
 	uv run python -m evals.run $(EVAL_ARGS)
+
+eval-judge:
+	uv run python -m evals.judge --run-id "$(RUN_ID)"
 
 eval-stand:
 	docker compose stop agent
