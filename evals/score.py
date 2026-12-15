@@ -3,7 +3,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from statistics import mean
 
-from pydantic import BaseModel, computed_field
+from pydantic import BaseModel, Field, computed_field
 
 from aiduty.core.investigation import Report
 from aiduty.core.telemetry import Usage
@@ -22,6 +22,11 @@ def rca_correct(report: Report, scenario: Fault) -> bool:
     )
 
 
+class CommandResult(BaseModel):
+    command: str
+    output: str
+
+
 class Trial(BaseModel):
     run_id: str
     scenario: str
@@ -34,6 +39,7 @@ class Trial(BaseModel):
     triage_error: str | None = None
     triage_trace_url: str | None = None
     report: Report | None = None
+    commands: list[CommandResult] = Field(default_factory=list)
     investigation_usage: Usage | None = None
     investigation_error: str | None = None
     investigation_trace_url: str | None = None

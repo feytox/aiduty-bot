@@ -2,15 +2,15 @@ from dataclasses import replace
 from unittest.mock import AsyncMock
 
 import pytest
-from langchain_core.messages import AIMessage
+from langchain_core.messages import AIMessage, ToolMessage
 
 from aiduty.core.alerts import AlertGroup
-from aiduty.core.investigation import Investigator
+from aiduty.core.investigation import SHELL_TOOL, Investigator
 from aiduty.core.triage import InvestigationMode, OpenIncident, Triager, Verdict
 from aiduty.infra.tracing import Tracing
-from evals.run import Agent
+from evals.run import Agent, command_results
 from evals.scenarios import FAULTS, TRIAGE_CASES, TriageCase
-from evals.score import summarize
+from evals.score import CommandResult, Trial, summarize
 
 from .support import NO_WAIT, alertmanager_payload, scripted, tool_call
 from .test_investigation import REPORT, local_shell
@@ -24,6 +24,38 @@ def agent_with(*replies: AIMessage) -> Agent:
         Investigator(scripted([tool_call("Report", "r", **REPORT)]), local_shell(), 3, NO_WAIT),
         Tracing("RUB"),
     )
+
+
+def test_command_results_match_tool_call_ids_and_exclude_report() -> None:
+    messages = [
+        tool_call(SHELL_TOOL, "a", command="echo first"),
+        tool_call(SHELL_TOOL, "b", command="echo second"),
+        ToolMessage(content="second", tool_call_id="b"),
+        ToolMessage(content="first", tool_call_id="a"),
+        tool_call("Report", "r", **REPORT),
+        ToolMessage(content="report saved", tool_call_id="r"),
+    ]
+    assert command_results(messages) == [
+        CommandResult(command="echo second", output="second"),
+        CommandResult(command="echo first", output="first"),
+    ]
+
+
+async def test_trial_keeps_shell_output_for_review(firing_group: AlertGroup) -> None:
+    agent = agent_with(tool_call("Triage", "t", verdict="needs_human", summary="s", reason="r"))
+    model = scripted(
+        [
+            tool_call(SHELL_TOOL, "a", command="echo api-blue 0/0"),
+            tool_call("Report", "r", **REPORT),
+        ]
+    )
+    agent.investigator = Investigator(model, local_shell(), 3, NO_WAIT)
+    trial = await agent.trial("run", API_SCALED, 1, firing_group)
+    saved = Trial.model_validate_json(trial.model_dump_json())
+    assert saved.completed
+    assert len(saved.commands) == 1
+    assert saved.commands[0].command == "echo api-blue 0/0"
+    assert "api-blue 0/0" in saved.commands[0].output
 
 
 @pytest.mark.parametrize("verdict", [Verdict.NOISE, Verdict.DUPLICATE])

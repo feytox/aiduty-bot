@@ -2,13 +2,16 @@ import argparse
 import asyncio
 import csv
 import subprocess
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 
+from langchain_core.messages import AIMessage, AnyMessage, ToolMessage
+
 from aiduty.config import AgentSettings
 from aiduty.core.alerts import AlertGroup
-from aiduty.core.investigation import Investigator
+from aiduty.core.investigation import SHELL_TOOL, Investigator
 from aiduty.core.retries import RetryPolicy
 from aiduty.core.triage import InvestigationMode, Triager, investigation_mode
 from aiduty.infra.llm import create_model
@@ -17,11 +20,25 @@ from aiduty.infra.tracing import Tracing, tracing_from
 
 from . import stand
 from .scenarios import SCENARIOS, Fault, Scenario, TriageCase
-from .score import Trial, format_metric, rca_correct, summarize
+from .score import CommandResult, Trial, format_metric, rca_correct, summarize
 
 RESULTS_DIR = Path(__file__).parent / "results"
 RESULTS_TABLE = Path(__file__).parent / "results.tsv"
 AGENT_KUBECONFIG = Path(".kube/agent.yaml")
+
+
+def command_results(messages: Sequence[AnyMessage]) -> list[CommandResult]:
+    pending = {}
+    results = []
+    for message in messages:
+        if isinstance(message, AIMessage):
+            for call in message.tool_calls:
+                if call["name"] == SHELL_TOOL and isinstance(call["args"].get("command"), str):
+                    pending[call["id"]] = call["args"]["command"]
+        elif isinstance(message, ToolMessage) and message.tool_call_id in pending:
+            command = pending.pop(message.tool_call_id)
+            results.append(CommandResult(command=command, output=message.text))
+    return results
 
 
 @dataclass
@@ -83,6 +100,7 @@ class Agent:
                 trial.investigation_error = repr(error)
             else:
                 trial.report = investigation.report
+                trial.commands = command_results(investigation.messages)
                 trial.completed = investigation.completed
                 trial.rca_correct = rca_correct(investigation.report, scenario)
         trial.investigation_trace_url = self.tracing.trace_url(run.trace_id)
