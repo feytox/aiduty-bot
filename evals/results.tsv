@@ -1,3 +1,5 @@
 run_id	commit	trials	rca_accuracy	triage_actionable	model_calls	cost	currency	triage_accuracy	unnecessary_investigation_rate
 20261201T082026Z	22e832b	1	1.00	1.00	15.0	0	USD	N/A	N/A
 20261201T085207Z	094d0ea	12	0.83	0.92	9.6	0.2869	RUB	N/A	N/A
+20261215T073136Z	cb9b662	1	0.00	1.00	15.00	0	USD	1.00	N/A
+20261215T073745Z	cb9b662	1	0.00	1.00	4.00	0	USD	1.00	N/A
