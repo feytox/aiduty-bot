@@ -1,4 +1,4 @@
-from typing import Any, Literal
+from typing import Any
 
 from langchain_core.callbacks import BaseCallbackHandler
 from langchain_core.language_models import BaseChatModel
@@ -6,15 +6,13 @@ from langchain_core.messages import AIMessage
 from langchain_core.outputs import ChatGeneration, LLMResult
 from langchain_openai import ChatOpenAI
 
-from aiduty.config import AgentSettings
+from aiduty.config import ModelSettings
 from aiduty.core.telemetry import Usage
 
-ModelRole = Literal["cheap", "strong"]
 MAX_REPLY_TOKENS = 4096
 
 
-def create_model(settings: AgentSettings, role: ModelRole) -> BaseChatModel:
-    name = settings.model_cheap if role == "cheap" else settings.model_strong
+def create_model(settings: ModelSettings, name: str) -> BaseChatModel:
     return ChatOpenAI(
         model=name,
         api_key=settings.llm_api_key,

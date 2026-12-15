@@ -7,7 +7,7 @@ from langchain_core.runnables import RunnableConfig
 from langfuse import Langfuse, propagate_attributes
 from langfuse.langchain import CallbackHandler
 
-from aiduty.config import AgentSettings
+from aiduty.config import ModelSettings
 from aiduty.core.telemetry import Usage
 
 from .llm import UsageMeter
@@ -75,7 +75,7 @@ class Tracing:
             self.client.flush()
 
 
-def tracing_from(settings: AgentSettings) -> Tracing:
+def tracing_from(settings: ModelSettings) -> Tracing:
     if not (settings.langfuse_public_key and settings.langfuse_secret_key):
         return Tracing(settings.llm_cost_currency)
     client = Langfuse(

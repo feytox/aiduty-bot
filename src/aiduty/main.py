@@ -44,9 +44,9 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         retry = RetryPolicy(settings.llm_max_retries)
         desk = DutyDesk(
             store=store,
-            triager=Triager(create_model(settings, "cheap"), retry),
+            triager=Triager(create_model(settings, settings.model_cheap), retry),
             investigator=Investigator(
-                create_model(settings, "strong"),
+                create_model(settings, settings.model_strong),
                 toolbox_shell(settings),
                 settings.investigation_model_calls,
                 retry,

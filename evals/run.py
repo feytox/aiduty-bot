@@ -51,9 +51,9 @@ class Agent:
     def from_settings(cls, settings: AgentSettings) -> "Agent":
         retry = RetryPolicy(settings.llm_max_retries)
         return cls(
-            triager=Triager(create_model(settings, "cheap"), retry),
+            triager=Triager(create_model(settings, settings.model_cheap), retry),
             investigator=Investigator(
-                create_model(settings, "strong"),
+                create_model(settings, settings.model_strong),
                 toolbox_shell(settings),
                 settings.investigation_model_calls,
                 retry,
