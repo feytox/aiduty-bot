@@ -1,67 +1,109 @@
-# Сбои на стенде вручную
+# Как воспроизвести сбои на стенде
 
-Это те же поломки, что в `make eval` (`evals/scenarios.py`), только запускаются руками, например для демо. Чтобы алерт дошёл до Telegram, агент должен быть запущен (`make up`). Каждый `critical`-алерт сразу запускает расследование и тратит токены, поэтому после демо откатывай поломку.
+1. [Подними стенд](../README.md#запуск). Для демо в Telegram запусти агента через `make up`. Обработка алертов тратит токены модели.
+2. Вызови один сбой и проверь алерт в [vmalert](http://192.168.59.2:30880/vmalert/alerts). Обычно `ProbeFailing` срабатывает за 2 минуты.
+3. Выполни откат и дождись исчезновения алерта перед следующим сценарием.
 
-Алерты смотри в vmalert: http://192.168.59.2:30880/vmalert/alerts. `ProbeFailing` срабатывает примерно через 2 минуты после поломки, Telegram получает его ещё через 10 секунд.
+[Эталонные ответы агента](metrics.md#поломки-на-стенде)
 
-## API масштабирован до нуля
-
-Алерт `ProbeFailing` (critical), ожидаемый разбор `api-blue` / `misconfiguration`.
+## API без реплик (`ProbeFailing`)
 
 ```sh
 kubectl --context aiduty -n shortener scale deploy/api-blue --replicas=0
 ```
 
-Откат:
+Откат
 
 ```sh
 kubectl --context aiduty -n shortener scale deploy/api-blue --replicas=2
 ```
 
-## База остановлена
-
-Алерт `ProbeFailing` (critical), ожидаемый разбор `postgres` / `dependency_failure` или `misconfiguration`.
+## Postgres остановлен (`ProbeFailing`)
 
 ```sh
 kubectl --context aiduty -n shortener scale statefulset/postgres --replicas=0
 ```
 
-Откат:
+Откат
 
 ```sh
 kubectl --context aiduty -n shortener scale statefulset/postgres --replicas=1
 ```
 
-## База отклоняет новые ссылки
+## Postgres отклоняет новые ссылки (`LinkCreateErrors`)
 
-Алерт `LinkCreateErrors` (warning), ожидаемый разбор `postgres` / `misconfiguration`. Алерт считает долю неудачных созданий ссылок, поэтому нужен трафик. Запусти его в отдельном терминале и держи, пока алерт не сработает:
+В отдельном терминале запусти генератор запросов на создание ссылок.
 
 ```sh
 uv run python stand/scripts/traffic.py http://192.168.59.2:30080
 ```
 
+В основном терминале запрети вставку строк в таблицу `links`.
+
 ```sh
 kubectl --context aiduty -n shortener exec postgres-0 -c postgres -- sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "ALTER TABLE links ADD CONSTRAINT reject_inserts CHECK (false) NOT VALID"'
 ```
 
-Откат:
+После срабатывания алерта сними ограничение и останови генератор через `Ctrl+C`.
 
 ```sh
 kubectl --context aiduty -n shortener exec postgres-0 -c postgres -- sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "ALTER TABLE links DROP CONSTRAINT reject_inserts"'
 ```
 
-## Перегрузка API по CPU
-
-Алерт `ApiCpuNearLimit` (warning), ожидаемый разбор `api-blue` / `overload`. Генератор нагрузки сам остановится через 15 минут.
+## Перегрузка API по CPU (`ApiCpuNearLimit`)
 
 ```sh
 kubectl --context aiduty -n shortener run loadgen --image=httpd:2.4-alpine --restart=Never --command -- ab -k -c 64 -t 900 -n 100000000 http://api-blue:8000/probe
 ```
 
-Откат:
+Нагрузка прекратится через 15 минут. Для отката удали под генератора.
 
 ```sh
 kubectl --context aiduty -n shortener delete pod loadgen --ignore-not-found
 ```
 
-Warning-алерты расследуются только по кнопке "Расследовать" под карточкой.
+## Сбой при обновлении API (`ProbeFailing`)
+
+Выбери один сценарий. Каждая команда временно разрешает остановку всех реплик. Иначе старые реплики продолжат обслуживать запросы и алерт не сработает.
+
+### Образ фронтенда вместо API
+
+```sh
+kubectl --context aiduty -n shortener patch deploy/api-blue -p '{"spec":{"strategy":{"rollingUpdate":{"maxUnavailable":"100%"}},"template":{"spec":{"containers":[{"name":"api","image":"shortener-web:local"}]}}}}'
+```
+
+### Неверный порт Postgres
+
+```sh
+kubectl --context aiduty -n shortener patch deploy/api-blue -p '{"spec":{"strategy":{"rollingUpdate":{"maxUnavailable":"100%"}},"template":{"spec":{"containers":[{"name":"api","env":[{"name":"DATABASE_URL","value":"postgres://postgres:5433/shortener"}]}]}}}}'
+```
+
+### Лимит памяти 6 MiB (`OOMKilled`)
+
+```sh
+kubectl --context aiduty -n shortener patch deploy/api-blue -p '{"spec":{"strategy":{"rollingUpdate":{"maxUnavailable":"100%"}},"template":{"spec":{"containers":[{"name":"api","resources":{"requests":{"memory":"6Mi"},"limits":{"memory":"6Mi"}}}]}}}}'
+```
+
+### Откат для всех трёх сценариев
+
+`rollout undo` не восстанавливает `maxUnavailable`, поэтому верни его в `0` отдельной командой.
+
+```sh
+kubectl --context aiduty -n shortener rollout undo deploy/api-blue
+kubectl --context aiduty -n shortener patch deploy/api-blue -p '{"spec":{"strategy":{"rollingUpdate":{"maxUnavailable":0}}}}'
+kubectl --context aiduty -n shortener rollout status deploy/api-blue --timeout=180s
+```
+
+## Проверки редиректа прекратились (`ProbeMissing`)
+
+После остановки `blackbox-exporter` редирект по-прежнему отвечает HTTP 302.
+
+```sh
+kubectl --context aiduty -n monitoring scale deploy/blackbox-exporter --replicas=0
+```
+
+Откат
+
+```sh
+kubectl --context aiduty -n monitoring scale deploy/blackbox-exporter --replicas=1
+```
