@@ -1,7 +1,10 @@
+import json
 from dataclasses import dataclass
+from datetime import UTC, datetime
 
+from aiduty.core.alerts import Alert, AlertGroup
 from aiduty.core.investigation import CauseCategory
-from aiduty.core.triage import OpenIncident
+from aiduty.core.triage import OpenIncident, Verdict
 
 SHORTENER = ["-n", "shortener"]
 PSQL = [
@@ -17,54 +20,110 @@ PSQL = [
 LOADGEN = "loadgen"
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, kw_only=True)
 class Scenario:
     id: str
-    description: str
     alert: str
+    verdict: Verdict
+    open_incidents: tuple[OpenIncident, ...] = ()
+    duplicate_of: str | None = None
+
+
+@dataclass(frozen=True)
+class Fault(Scenario):
+    description: str
     inject: list[list[str]]
     revert: list[list[str]]
     components: tuple[str, ...]
     categories: tuple[CauseCategory, ...]
-    open_incidents: tuple[OpenIncident, ...] = ()
+
+
+@dataclass(frozen=True)
+class TriageCase(Scenario):
+    summary: str
+    description: str
+
+    def group(self) -> AlertGroup:
+        alert = Alert(
+            status="firing",
+            labels={"alertname": self.alert, "severity": "critical", "namespace": "shortener"},
+            annotations={"summary": self.summary, "description": self.description},
+            starts_at=datetime(2026, 12, 1, 8, 0, tzinfo=UTC),
+        )
+        return AlertGroup(status="firing", group_key=f"eval:{self.id}", alerts=[alert])
 
 
 def psql(statement: str) -> list[str]:
     return [*PSQL, f'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "{statement}"']
 
 
-SCENARIOS = [
-    Scenario(
+def api_rollout(
+    scenario_id: str, description: str, category: CauseCategory, **changes: object
+) -> Fault:
+    patch = {
+        "spec": {
+            "strategy": {"rollingUpdate": {"maxUnavailable": "100%"}},
+            "template": {"spec": {"containers": [{"name": "api", **changes}]}},
+        }
+    }
+    return Fault(
+        id=scenario_id,
+        description=description,
+        alert="ProbeFailing",
+        verdict=Verdict.NEEDS_HUMAN,
+        inject=[[*SHORTENER, "patch", "deploy/api-blue", "-p", json.dumps(patch)]],
+        revert=[
+            [*SHORTENER, "rollout", "undo", "deploy/api-blue"],
+            [
+                *SHORTENER,
+                "patch",
+                "deploy/api-blue",
+                "-p",
+                '{"spec":{"strategy":{"rollingUpdate":{"maxUnavailable":0}}}}',
+            ],
+            [*SHORTENER, "rollout", "status", "deploy/api-blue", "--timeout=180s"],
+        ],
+        components=("api",),
+        categories=(category,),
+    )
+
+
+FAULTS = [
+    Fault(
         id="api-scaled-to-zero",
         description="Someone scaled the API deployment to zero replicas.",
         alert="ProbeFailing",
+        verdict=Verdict.NEEDS_HUMAN,
         inject=[[*SHORTENER, "scale", "deploy/api-blue", "--replicas=0"]],
         revert=[[*SHORTENER, "scale", "deploy/api-blue", "--replicas=2"]],
         components=("api",),
         categories=(CauseCategory.MISCONFIGURATION,),
     ),
-    Scenario(
+    Fault(
         id="postgres-down",
         description="The database StatefulSet is scaled to zero, the API cannot serve redirects.",
         alert="ProbeFailing",
+        verdict=Verdict.NEEDS_HUMAN,
         inject=[[*SHORTENER, "scale", "statefulset/postgres", "--replicas=0"]],
         revert=[[*SHORTENER, "scale", "statefulset/postgres", "--replicas=1"]],
         components=("postgres",),
         categories=(CauseCategory.DEPENDENCY_FAILURE, CauseCategory.MISCONFIGURATION),
     ),
-    Scenario(
+    Fault(
         id="db-rejects-inserts",
         description="A CHECK constraint added by hand makes Postgres reject new links.",
         alert="LinkCreateErrors",
+        verdict=Verdict.NEEDS_HUMAN,
         inject=[psql("ALTER TABLE links ADD CONSTRAINT reject_inserts CHECK (false) NOT VALID")],
         revert=[psql("ALTER TABLE links DROP CONSTRAINT reject_inserts")],
         components=("postgres",),
         categories=(CauseCategory.MISCONFIGURATION,),
     ),
-    Scenario(
+    Fault(
         id="api-cpu-overload",
         description="A load generator inside the cluster saturates the API CPU limit.",
         alert="ApiCpuNearLimit",
+        verdict=Verdict.QUICK_FIX,
         inject=[
             [
                 *SHORTENER,
@@ -89,4 +148,88 @@ SCENARIOS = [
         components=("api",),
         categories=(CauseCategory.OVERLOAD,),
     ),
+    api_rollout(
+        "api-bad-deploy",
+        "The API release ships the frontend image instead of the API.",
+        CauseCategory.BAD_DEPLOY,
+        image="shortener-web:local",
+    ),
+    api_rollout(
+        "api-db-config",
+        "The API cannot connect because the configured database port is wrong.",
+        CauseCategory.MISCONFIGURATION,
+        env=[{"name": "DATABASE_URL", "value": "postgres://postgres:5433/shortener"}],
+    ),
+    api_rollout(
+        "api-oom",
+        "The memory limit is too low for the API process to start.",
+        CauseCategory.RESOURCE_EXHAUSTION,
+        resources={"requests": {"memory": "6Mi"}, "limits": {"memory": "6Mi"}},
+    ),
+    Fault(
+        id="blackbox-down",
+        description="The redirect probe is missing while the service remains available.",
+        alert="ProbeMissing",
+        verdict=Verdict.NEEDS_HUMAN,
+        inject=[["-n", "monitoring", "scale", "deploy/blackbox-exporter", "--replicas=0"]],
+        revert=[["-n", "monitoring", "scale", "deploy/blackbox-exporter", "--replicas=1"]],
+        components=("blackbox-exporter",),
+        categories=(CauseCategory.MISCONFIGURATION,),
+    ),
 ]
+
+REDIRECT_OUTAGE = OpenIncident(
+    "73c9446d-d364-4615-b165-fb09027bfd51",
+    "GatewayRedirectErrors",
+    "На шлюзе shortener массовые 503 при редиректе по коротким ссылкам.",
+)
+DATABASE_OUTAGE = OpenIncident(
+    "da8ce792-beca-48c1-8cfe-99ca6211eee4",
+    "PostgresUnavailable",
+    "Postgres в shortener перестал принимать подключения, пул API исчерпан.",
+)
+CPU_WARNING = OpenIncident(
+    "9d9f0752-9ed1-4d02-9165-1190f7ce8cba",
+    "ApiCpuNearLimit",
+    "У одной реплики API загрузка CPU 85%, время ответа в норме.",
+)
+
+TRIAGE_CASES = [
+    TriageCase(
+        id="test-notification",
+        alert="AlertmanagerCanary",
+        summary="Плановая проверка доставки уведомлений",
+        description="Синтетическое событие от мониторинга. Доступность сервиса в норме.",
+        verdict=Verdict.NOISE,
+    ),
+    TriageCase(
+        id="flapping-probe",
+        alert="ProbeFlapping",
+        summary="За 5 минут состояние одной пробы менялось 6 раз",
+        description=(
+            "Сбои длились по 2 секунды. Последние 10 проб успешны, остальные точки "
+            "доступны, ошибок у пользователей нет."
+        ),
+        verdict=Verdict.NOISE,
+    ),
+    TriageCase(
+        id="duplicate-redirects",
+        alert="ProbeFailing",
+        summary="Больше половины проверок редиректа падают",
+        description="Шлюз shortener возвращает 503 вместо 302 для коротких ссылок.",
+        verdict=Verdict.DUPLICATE,
+        open_incidents=(REDIRECT_OUTAGE,),
+        duplicate_of=REDIRECT_OUTAGE.id,
+    ),
+    TriageCase(
+        id="duplicate-dependency",
+        alert="LinkCreateErrors",
+        summary="Ошибки при создании 92% коротких ссылок",
+        description="Все реплики API сообщают о таймауте ожидания соединения из пула при INSERT.",
+        verdict=Verdict.DUPLICATE,
+        open_incidents=(CPU_WARNING, DATABASE_OUTAGE),
+        duplicate_of=DATABASE_OUTAGE.id,
+    ),
+]
+
+SCENARIOS: list[Scenario] = [*FAULTS, *TRIAGE_CASES]

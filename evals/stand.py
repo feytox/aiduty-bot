@@ -1,8 +1,9 @@
+import asyncio
 import subprocess
 import sys
 import time
-from collections.abc import Iterator
-from contextlib import contextmanager
+from collections.abc import AsyncIterator, Iterator
+from contextlib import asynccontextmanager, contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -10,13 +11,15 @@ import httpx
 
 from aiduty.core.alerts import Alert, AlertGroup
 
-from .scenarios import Scenario
+from .scenarios import Fault
 
 CONTEXT = "aiduty"
 VMALERT_URL = "http://192.168.59.2:30880"
 GATEWAY_URL = "http://192.168.59.2:30080"
 TRAFFIC_SCRIPT = Path(__file__).parent.parent / "stand" / "scripts" / "traffic.py"
 POLL_SECONDS = 10
+ALERT_TIMEOUT_SECONDS = 900
+QUIET_TIMEOUT_SECONDS = 600
 
 
 def kubectl(args: list[str]) -> None:
@@ -39,7 +42,7 @@ def wait_for_alert(name: str, timeout_seconds: float) -> list[dict]:
     raise TimeoutError(f"{name} did not fire within {timeout_seconds:.0f} s")
 
 
-def wait_until_quiet(timeout_seconds: float) -> None:
+def wait_until_quiet(timeout_seconds: float = QUIET_TIMEOUT_SECONDS) -> None:
     deadline = time.monotonic() + timeout_seconds
     while time.monotonic() < deadline:
         response = httpx.get(f"{VMALERT_URL}/api/v1/alerts", timeout=10)
@@ -50,7 +53,7 @@ def wait_until_quiet(timeout_seconds: float) -> None:
     raise TimeoutError(f"alerts are still active after {timeout_seconds:.0f} s")
 
 
-def alert_group(scenario: Scenario, alerts: list[dict]) -> AlertGroup:
+def alert_group(scenario: Fault, alerts: list[dict]) -> AlertGroup:
     return AlertGroup(
         status="firing",
         receiver="eval",
@@ -68,12 +71,16 @@ def alert_group(scenario: Scenario, alerts: list[dict]) -> AlertGroup:
     )
 
 
-@contextmanager
-def fault(scenario: Scenario) -> Iterator[None]:
+@asynccontextmanager
+async def fault(scenario: Fault) -> AsyncIterator[AlertGroup]:
+    print(f"{scenario.id}: waiting for a quiet stand", flush=True)
+    await asyncio.to_thread(wait_until_quiet)
     for args in scenario.inject:
         kubectl(args)
     try:
-        yield
+        print(f"{scenario.id}: fault injected, waiting for {scenario.alert}", flush=True)
+        alerts = await asyncio.to_thread(wait_for_alert, scenario.alert, ALERT_TIMEOUT_SECONDS)
+        yield alert_group(scenario, alerts)
     finally:
         for args in scenario.revert:
             kubectl(args)

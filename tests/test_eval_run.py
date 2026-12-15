@@ -9,12 +9,13 @@ from aiduty.core.investigation import Investigator
 from aiduty.core.triage import InvestigationMode, OpenIncident, Triager, Verdict
 from aiduty.infra.tracing import Tracing
 from evals.run import Agent
-from evals.scenarios import SCENARIOS
+from evals.scenarios import FAULTS, TRIAGE_CASES, TriageCase
+from evals.score import summarize
 
 from .support import NO_WAIT, alertmanager_payload, scripted, tool_call
 from .test_investigation import REPORT, local_shell
 
-API_SCALED = next(s for s in SCENARIOS if s.id == "api-scaled-to-zero")
+API_SCALED = next(s for s in FAULTS if s.id == "api-scaled-to-zero")
 
 
 def agent_with(*replies: AIMessage) -> Agent:
@@ -73,3 +74,54 @@ async def test_failed_investigation_keeps_triage_and_cost(firing_group: AlertGro
     assert trial.triage is not None and trial.triage.verdict == Verdict.QUICK_FIX
     assert trial.investigation_error and not trial.rca_correct
     assert trial.cost == pytest.approx(0.1)
+
+
+@pytest.mark.parametrize("case", TRIAGE_CASES, ids=lambda case: case.id)
+async def test_prepared_cases_only_measure_triage(case: TriageCase) -> None:
+    agent = agent_with(
+        tool_call(
+            "Triage",
+            "t",
+            verdict=case.verdict,
+            summary="s",
+            reason="r",
+            duplicate_of=case.duplicate_of,
+        )
+    )
+    trial = await agent.trial("run", case, 1, case.group())
+    assert trial.triage_correct and trial.mode == InvestigationMode.SKIP
+    assert trial.investigation_usage is None and trial.rca_correct is None
+    summary = summarize([trial], "RUB")
+    assert summary.rca_accuracy is None and summary.passed
+    assert summary.unnecessary_investigation_rate == 0
+
+
+async def test_duplicate_must_reference_the_right_open_incident() -> None:
+    case = next(c for c in TRIAGE_CASES if c.id == "duplicate-dependency")
+    other = next(i for i in case.open_incidents if i.id != case.duplicate_of)
+    agent = agent_with(
+        tool_call(
+            "Triage", "t", verdict="duplicate", summary="s", reason="r", duplicate_of=other.id
+        )
+    )
+    trial = await agent.trial("run", case, 1, case.group())
+    assert not trial.triage_correct
+    assert trial.mode == InvestigationMode.SKIP
+
+
+async def test_false_alarm_is_counted_without_investigating_the_live_stand(
+    firing_group: AlertGroup,
+) -> None:
+    agent = agent_with(
+        tool_call("Triage", "t1", verdict="needs_human", summary="s", reason="r"),
+        tool_call("Triage", "t2", verdict="needs_human", summary="s", reason="r"),
+    )
+    case = next(c for c in TRIAGE_CASES if c.id == "test-notification")
+    noise = await agent.trial("run", case, 1, case.group())
+    fault = await agent.trial("run", API_SCALED, 1, firing_group)
+    assert noise.mode == InvestigationMode.AUTO and noise.investigation_usage is None
+    summary = summarize([noise, fault], "RUB")
+    assert summary.unnecessary_investigation_rate == 1
+    assert summary.rca_accuracy == 1 and summary.triage_accuracy == 0.5
+    assert summary.per_class == {Verdict.NOISE: (0, 1), Verdict.NEEDS_HUMAN: (1, 1)}
+    assert not summary.passed

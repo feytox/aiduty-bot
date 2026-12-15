@@ -3,12 +3,12 @@ import pytest
 from aiduty.core.investigation import Report
 from aiduty.core.telemetry import Usage
 from aiduty.core.triage import InvestigationMode, Triage, Verdict
-from evals.scenarios import SCENARIOS
+from evals.scenarios import FAULTS
 from evals.score import Trial, rca_correct, summarize
 
 from .test_investigation import REPORT
 
-API_SCALED = next(s for s in SCENARIOS if s.id == "api-scaled-to-zero")
+API_SCALED = next(s for s in FAULTS if s.id == "api-scaled-to-zero")
 
 
 @pytest.mark.parametrize(
@@ -32,6 +32,7 @@ def test_summary_counts_per_scenario_and_threshold() -> None:
         scenario="a",
         trial=1,
         mode=InvestigationMode.AUTO,
+        expected_verdict=Verdict.NEEDS_HUMAN,
         triage=Triage(verdict=Verdict.NEEDS_HUMAN, summary="s", reason="r"),
         triage_usage=Usage("RUB", cost=0.1),
         investigation_usage=Usage("RUB", model_calls=4, cost=0.1),
@@ -47,7 +48,9 @@ def test_summary_counts_per_scenario_and_threshold() -> None:
             scenario="b",
             trial=2,
             mode=InvestigationMode.AUTO,
+            expected_verdict=Verdict.NEEDS_HUMAN,
             triage=trial.triage,
+            rca_correct=False,
             triage_usage=Usage("RUB"),
             investigation_error="RateLimitError()",
         ),
@@ -55,6 +58,7 @@ def test_summary_counts_per_scenario_and_threshold() -> None:
     summary = summarize(trials, "RUB")
     assert summary.per_scenario == {"a": (1, 2), "b": (1, 2)}
     assert summary.triage_errors == summary.investigation_errors == 1
+    assert summary.triage_accuracy == pytest.approx(3 / 4)
     assert summary.triage_actionable_rate == pytest.approx(3 / 4)
     assert summary.rca_accuracy == pytest.approx(2 / 4)
     assert not summary.passed
@@ -66,6 +70,6 @@ def test_summary_counts_per_scenario_and_threshold() -> None:
     [("dependency_failure", True), ("misconfiguration", True), ("overload", False)],
 )
 def test_postgres_down_accepts_both_readings(category: str, expected: bool) -> None:
-    postgres_down = next(s for s in SCENARIOS if s.id == "postgres-down")
+    postgres_down = next(s for s in FAULTS if s.id == "postgres-down")
     report = Report.model_validate({**REPORT, "component": "postgres", "cause_category": category})
     assert rca_correct(report, postgres_down) is expected
