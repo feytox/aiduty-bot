@@ -12,13 +12,15 @@ from aiduty.core.telemetry import Usage
 MAX_REPLY_TOKENS = 4096
 
 
-def create_model(settings: ModelSettings, name: str) -> BaseChatModel:
+def create_model(
+    settings: ModelSettings, name: str, *, max_tokens: int = MAX_REPLY_TOKENS
+) -> BaseChatModel:
     return ChatOpenAI(
         model=name,
         api_key=settings.llm_api_key,
         base_url=settings.llm_base_url,
         timeout=settings.llm_timeout_seconds,
-        max_tokens=MAX_REPLY_TOKENS,
+        max_tokens=max_tokens,
     )
 
 
