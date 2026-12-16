@@ -17,3 +17,4 @@ run_id	commit	trials	rca_accuracy	triage_actionable	model_calls	cost	currency	tr
 20261215T145714Z	159834e-dirty	1	1.00	1.00	15.00	0	USD	0.00	N/A
 20261215T144614Z	159834e-dirty	1	0.00	0.00	0.00	0	USD	0.00	N/A
 20261215T145936Z	159834e-dirty	36	0.58	1.00	14.75	0	USD	0.92	0.00
+20261216T053836Z	ecfc15f	3	0.33	1.00	15.00	0	USD	0.67	N/A
