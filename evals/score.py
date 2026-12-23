@@ -30,7 +30,7 @@ def matches(cause: Cause, expected: ExpectedCause) -> bool:
 def rca_correct(report: Report, scenario: Fault) -> bool:
     all_found = all(any(matches(c, e) for c in report.causes) for e in scenario.causes)
     none_extra = all(any(matches(c, e) for e in scenario.causes) for c in report.causes)
-    return all_found and none_extra
+    return all_found and none_extra and len(report.causes) <= len(scenario.causes)
 
 
 class CommandResult(BaseModel):

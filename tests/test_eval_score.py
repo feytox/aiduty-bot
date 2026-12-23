@@ -50,6 +50,10 @@ def test_rca_needs_every_cause_and_nothing_else(causes: list[dict], expected: bo
     assert rca_correct(report_with(*causes), MULTIPLE) is expected
 
 
+def test_extra_cause_of_the_expected_kind_is_wrong() -> None:
+    assert rca_correct(report_with(CAUSE, WRONG_PORT), API_SCALED) is False
+
+
 def test_listing_several_categories_for_one_fault_is_wrong() -> None:
     report = report_with(CAUSE, {**CAUSE, "category": "bad_deploy"})
     assert rca_correct(report, API_SCALED) is False
