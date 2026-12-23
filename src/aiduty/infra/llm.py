@@ -9,18 +9,16 @@ from langchain_openai import ChatOpenAI
 from aiduty.config import ModelSettings
 from aiduty.core.telemetry import Usage
 
-MAX_REPLY_TOKENS = 4096
+MAX_REPLY_TOKENS = 8192
 
 
-def create_model(
-    settings: ModelSettings, name: str, *, max_tokens: int = MAX_REPLY_TOKENS
-) -> BaseChatModel:
+def create_model(settings: ModelSettings, name: str) -> BaseChatModel:
     return ChatOpenAI(
         model=name,
         api_key=settings.llm_api_key,
         base_url=settings.llm_base_url,
         timeout=settings.llm_timeout_seconds,
-        max_tokens=max_tokens,
+        max_tokens=MAX_REPLY_TOKENS,
     )
 
 
