@@ -26,7 +26,7 @@ from aiogram.utils.formatting import (
 from aiduty.core.alerts import AlertGroup
 from aiduty.core.duty import DutyDesk
 from aiduty.core.incidents import Incident
-from aiduty.core.investigation import CauseCategory, Investigation
+from aiduty.core.investigation import Cause, CauseCategory, Investigation
 from aiduty.core.telemetry import RunInfo
 from aiduty.core.triage import Verdict
 
@@ -111,22 +111,27 @@ def card(incident: Incident, run: RunInfo) -> Text:
     )
 
 
-def report_message(investigation: Investigation, run: RunInfo) -> Text:
-    report = investigation.report
+def cause_details(cause: Cause) -> list[Text]:
     items: list[Text] = [
-        Bold("Результат расследования"),
         as_list(
-            as_key_value("Компонент", report.component),
-            as_key_value("Причина", CAUSES[report.cause_category]),
+            as_key_value("Компонент", cause.component),
+            as_key_value("Причина", CAUSES[cause.category]),
         ),
-        Text(report.summary),
+        Text(cause.description),
     ]
-    if report.suggested_command:
-        items.append(Text("Предлагаемая команда: ", Code(report.suggested_command)))
-    if report.evidence:
-        items.append(ExpandableBlockQuote(as_marked_list(*report.evidence)))
-    items.append(run_footer("Расследование", run))
-    return as_list(*items, sep="\n\n")
+    if cause.suggested_command:
+        items.append(Text("Предлагаемая команда: ", Code(cause.suggested_command)))
+    if cause.evidence:
+        items.append(ExpandableBlockQuote(as_marked_list(*cause.evidence)))
+    return items
+
+
+def report_messages(investigation: Investigation, run: RunInfo) -> list[Text]:
+    report = investigation.report
+    messages = [cause_details(cause) for cause in report.causes]
+    messages[0] = [Bold("Результат расследования"), Text(report.summary), *messages[0]]
+    messages[-1].append(run_footer("Расследование", run))
+    return [as_list(*items, sep="\n\n") for items in messages]
 
 
 class TelegramChat:
@@ -151,7 +156,8 @@ class TelegramChat:
         await self._send(self._thread(incident), Text("Расследую, это займёт пару минут."))
 
     async def report(self, incident: Incident, investigation: Investigation, run: RunInfo) -> None:
-        await self._send(self._thread(incident), report_message(investigation, run))
+        for message in report_messages(investigation, run):
+            await self._send(self._thread(incident), message)
 
     async def investigation_failed(self, incident: Incident) -> None:
         await self._send(

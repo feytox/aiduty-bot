@@ -30,12 +30,20 @@ class Scenario:
 
 
 @dataclass(frozen=True)
+class ExpectedCause:
+    components: tuple[str, ...]
+    categories: tuple[CauseCategory, ...]
+
+    def __str__(self) -> str:
+        return f"{'|'.join(self.components)} / {'|'.join(self.categories)}"
+
+
+@dataclass(frozen=True)
 class Fault(Scenario):
     description: str
     inject: list[list[str]]
     revert: list[list[str]]
-    components: tuple[str, ...]
-    categories: tuple[CauseCategory, ...]
+    causes: tuple[ExpectedCause, ...]
 
 
 @dataclass(frozen=True)
@@ -58,7 +66,10 @@ def psql(statement: str) -> list[str]:
 
 
 def api_rollout(
-    scenario_id: str, description: str, category: CauseCategory, **changes: object
+    scenario_id: str,
+    description: str,
+    *causes: ExpectedCause,
+    **changes: object,
 ) -> Fault:
     patch = {
         "spec": {
@@ -66,6 +77,7 @@ def api_rollout(
             "template": {"spec": {"containers": [{"name": "api", **changes}]}},
         }
     }
+    settings = {"spec": {"strategy": {"rollingUpdate": {"maxUnavailable": 0}}}}
     return Fault(
         id=scenario_id,
         description=description,
@@ -74,17 +86,10 @@ def api_rollout(
         inject=[[*SHORTENER, "patch", "deploy/api-blue", "-p", json.dumps(patch)]],
         revert=[
             [*SHORTENER, "rollout", "undo", "deploy/api-blue"],
-            [
-                *SHORTENER,
-                "patch",
-                "deploy/api-blue",
-                "-p",
-                '{"spec":{"strategy":{"rollingUpdate":{"maxUnavailable":0}}}}',
-            ],
+            [*SHORTENER, "patch", "deploy/api-blue", "-p", json.dumps(settings)],
             [*SHORTENER, "rollout", "status", "deploy/api-blue", "--timeout=180s"],
         ],
-        components=("api",),
-        categories=(category,),
+        causes=causes,
     )
 
 
@@ -96,8 +101,7 @@ FAULTS = [
         verdict=Verdict.NEEDS_HUMAN,
         inject=[[*SHORTENER, "scale", "deploy/api-blue", "--replicas=0"]],
         revert=[[*SHORTENER, "scale", "deploy/api-blue", "--replicas=2"]],
-        components=("api",),
-        categories=(CauseCategory.MISCONFIGURATION,),
+        causes=(ExpectedCause(("api",), (CauseCategory.MISCONFIGURATION,)),),
     ),
     Fault(
         id="postgres-down",
@@ -106,8 +110,11 @@ FAULTS = [
         verdict=Verdict.NEEDS_HUMAN,
         inject=[[*SHORTENER, "scale", "statefulset/postgres", "--replicas=0"]],
         revert=[[*SHORTENER, "scale", "statefulset/postgres", "--replicas=1"]],
-        components=("postgres",),
-        categories=(CauseCategory.DEPENDENCY_FAILURE, CauseCategory.MISCONFIGURATION),
+        causes=(
+            ExpectedCause(
+                ("postgres",), (CauseCategory.DEPENDENCY_FAILURE, CauseCategory.MISCONFIGURATION)
+            ),
+        ),
     ),
     Fault(
         id="db-rejects-inserts",
@@ -116,8 +123,7 @@ FAULTS = [
         verdict=Verdict.NEEDS_HUMAN,
         inject=[psql("ALTER TABLE links ADD CONSTRAINT reject_inserts CHECK (false) NOT VALID")],
         revert=[psql("ALTER TABLE links DROP CONSTRAINT reject_inserts")],
-        components=("postgres",),
-        categories=(CauseCategory.MISCONFIGURATION,),
+        causes=(ExpectedCause(("postgres",), (CauseCategory.MISCONFIGURATION,)),),
     ),
     Fault(
         id="api-cpu-overload",
@@ -145,25 +151,24 @@ FAULTS = [
             ]
         ],
         revert=[[*SHORTENER, "delete", "pod", LOADGEN, "--ignore-not-found"]],
-        components=("api",),
-        categories=(CauseCategory.OVERLOAD,),
+        causes=(ExpectedCause(("api",), (CauseCategory.OVERLOAD,)),),
     ),
     api_rollout(
         "api-bad-deploy",
         "The API release ships the frontend image instead of the API.",
-        CauseCategory.BAD_DEPLOY,
+        ExpectedCause(("api",), (CauseCategory.BAD_DEPLOY,)),
         image="shortener-web:local",
     ),
     api_rollout(
         "api-db-config",
         "The API cannot connect because the configured database port is wrong.",
-        CauseCategory.MISCONFIGURATION,
+        ExpectedCause(("api",), (CauseCategory.MISCONFIGURATION,)),
         env=[{"name": "DATABASE_URL", "value": "postgres://postgres:5433/shortener"}],
     ),
     api_rollout(
         "api-oom",
         "The memory limit is too low for the API process to start.",
-        CauseCategory.RESOURCE_EXHAUSTION,
+        ExpectedCause(("api",), (CauseCategory.RESOURCE_EXHAUSTION,)),
         resources={"requests": {"memory": "6Mi"}, "limits": {"memory": "6Mi"}},
     ),
     Fault(
@@ -173,8 +178,7 @@ FAULTS = [
         verdict=Verdict.NEEDS_HUMAN,
         inject=[["-n", "monitoring", "scale", "deploy/blackbox-exporter", "--replicas=0"]],
         revert=[["-n", "monitoring", "scale", "deploy/blackbox-exporter", "--replicas=1"]],
-        components=("blackbox-exporter",),
-        categories=(CauseCategory.MISCONFIGURATION,),
+        causes=(ExpectedCause(("blackbox-exporter",), (CauseCategory.MISCONFIGURATION,)),),
     ),
 ]
 

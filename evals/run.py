@@ -102,7 +102,7 @@ class Agent:
                 trial.rca_correct = rca_correct(investigation.report, scenario)
         trial.investigation_trace_url = self.tracing.trace_url(run.trace_id)
         trial.investigation_usage = run.usage
-        expected = f"{'|'.join(scenario.components)} / {'|'.join(scenario.categories)}"
+        expected = "; ".join(map(str, scenario.causes))
         self.tracing.score(run.trace_id, "rca_correct", trial.rca_correct, f"expected {expected}")
         return trial
 

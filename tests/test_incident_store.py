@@ -3,6 +3,7 @@ from collections.abc import AsyncIterator
 
 import pytest
 from psycopg.rows import dict_row
+from psycopg.types.json import Jsonb
 from psycopg_pool import AsyncConnectionPool
 
 from aiduty.core.alerts import AlertGroup
@@ -12,7 +13,7 @@ from aiduty.core.triage import Triage, Verdict
 from aiduty.infra.postgres import PostgresIncidentStore
 
 from .support import alertmanager_payload
-from .test_investigation import REPORT
+from .test_investigation import CAUSE, REPORT
 
 DATABASE_URL = os.getenv("TEST_DATABASE_URL")
 
@@ -72,8 +73,26 @@ async def test_saves_triage_thread_and_report(store: PostgresIncidentStore) -> N
     assert saved.triage is not None and saved.triage.verdict == Verdict.NOISE
     assert saved.chat_thread == "42"
     assert saved.investigation == InvestigationState.DONE
-    assert saved.report is not None and saved.report.component == "api-blue"
+    assert saved.report is not None and saved.report.causes[0].component == "api-blue"
     assert saved.group.title == "ProbeFailing"
+
+
+async def test_setup_upgrades_single_cause_reports(store: PostgresIncidentStore) -> None:
+    incident, _ = await store.record_firing(group())
+    single_cause = {
+        "component": CAUSE["component"],
+        "cause_category": CAUSE["category"],
+        "summary": CAUSE["description"],
+        "evidence": CAUSE["evidence"],
+        "suggested_command": CAUSE["suggested_command"],
+    }
+    async with store._pool.connection() as conn:
+        await conn.execute("UPDATE incidents SET report = %s", (Jsonb(single_cause),))
+    await store.setup()
+    await store.setup()
+    saved = await store.get(incident.id)
+    assert saved is not None and saved.report is not None
+    assert saved.report.model_dump() == {"summary": CAUSE["description"], "causes": [CAUSE]}
 
 
 async def test_retry_only_while_alert_is_firing(store: PostgresIncidentStore) -> None:

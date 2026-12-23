@@ -6,9 +6,13 @@ from aiduty.core.triage import InvestigationMode, Triage, Verdict
 from evals.scenarios import FAULTS
 from evals.score import Trial, rca_correct, summarize
 
-from .test_investigation import REPORT
+from .test_investigation import CAUSE, REPORT
 
 API_SCALED = next(s for s in FAULTS if s.id == "api-scaled-to-zero")
+
+
+def report_with(*causes: dict) -> Report:
+    return Report.model_validate({**REPORT, "causes": causes})
 
 
 @pytest.mark.parametrize(
@@ -22,8 +26,13 @@ API_SCALED = next(s for s in FAULTS if s.id == "api-scaled-to-zero")
     ],
 )
 def test_rca_needs_component_and_category(component: str, category: str, expected: bool) -> None:
-    report = Report.model_validate({**REPORT, "component": component, "cause_category": category})
+    report = report_with({**CAUSE, "component": component, "category": category})
     assert rca_correct(report, API_SCALED) is expected
+
+
+def test_listing_several_categories_for_one_fault_is_wrong() -> None:
+    report = report_with(CAUSE, {**CAUSE, "category": "bad_deploy"})
+    assert rca_correct(report, API_SCALED) is False
 
 
 def test_summary_counts_per_scenario_and_threshold() -> None:
@@ -71,5 +80,5 @@ def test_summary_counts_per_scenario_and_threshold() -> None:
 )
 def test_postgres_down_accepts_both_readings(category: str, expected: bool) -> None:
     postgres_down = next(s for s in FAULTS if s.id == "postgres-down")
-    report = Report.model_validate({**REPORT, "component": "postgres", "cause_category": category})
+    report = report_with({**CAUSE, "component": "postgres", "category": category})
     assert rca_correct(report, postgres_down) is expected

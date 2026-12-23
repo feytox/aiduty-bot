@@ -13,7 +13,7 @@ from evals.results import completed_trials
 from evals.score import CommandResult, Trial
 
 from .support import NO_WAIT, scripted, tool_call
-from .test_investigation import REPORT
+from .test_investigation import CAUSE, REPORT
 
 
 def completed(index: int, output: str) -> Trial:
@@ -35,7 +35,10 @@ def completed(index: int, output: str) -> Trial:
 def test_judge_only_sees_claims_and_actual_commands() -> None:
     request = json.loads(render_request(completed(1, "api-blue 2/2")))
     assert request == {
-        "report": {k: v for k, v in REPORT.items() if k != "suggested_command"},
+        "report": {
+            **REPORT,
+            "causes": [{k: v for k, v in CAUSE.items() if k != "suggested_command"}],
+        },
         "commands": [{"command": "kubectl get deploy", "output": "api-blue 2/2"}],
     }
 

@@ -31,6 +31,20 @@ SCHEMA = (
         ON incidents (group_key) WHERE status = 'firing'
     """,
 )
+UPGRADE_SINGLE_CAUSE_REPORTS = """
+    UPDATE incidents
+    SET report = jsonb_build_object(
+        'summary', report->'summary',
+        'causes', jsonb_build_array(jsonb_build_object(
+            'component', report->'component',
+            'category', report->'cause_category',
+            'description', report->'summary',
+            'evidence', report->'evidence',
+            'suggested_command', report->'suggested_command'
+        ))
+    )
+    WHERE report ? 'cause_category'
+"""
 
 
 def _incident(row: dict[str, Any]) -> Incident:
@@ -56,7 +70,7 @@ class PostgresIncidentStore:
 
     async def setup(self) -> None:
         async with self._pool.connection() as conn, conn.transaction():
-            for statement in SCHEMA:
+            for statement in (*SCHEMA, UPGRADE_SINGLE_CAUSE_REPORTS):
                 await conn.execute(statement)
 
     async def record_firing(self, group: AlertGroup) -> tuple[Incident, bool]:

@@ -63,7 +63,7 @@ async def test_critical_is_investigated_right_away() -> None:
     [incident] = store.incidents.values()
     assert chat.kinds == ["announce", "started", "report"]
     assert incident.investigation == InvestigationState.DONE
-    assert incident.report is not None and incident.report.component == "api-blue"
+    assert incident.report is not None and incident.report.causes[0].component == "api-blue"
     assert not await desk.request_investigation(incident.id)
 
 

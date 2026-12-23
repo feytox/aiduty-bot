@@ -8,7 +8,7 @@ from aiduty.adapters.telegram import (
     TelegramChat,
     card,
     investigate_keyboard,
-    report_message,
+    report_messages,
 )
 from aiduty.core.alerts import AlertGroup
 from aiduty.core.incidents import Incident
@@ -17,7 +17,7 @@ from aiduty.core.telemetry import RunInfo, Usage
 from aiduty.core.triage import Triage, Verdict
 
 from .support import alertmanager_payload
-from .test_investigation import REPORT
+from .test_investigation import CAUSE, REPORT
 
 RUN = RunInfo(
     Usage("RUB", model_calls=1, input_tokens=900, output_tokens=100, cost=0.05), "http://t"
@@ -41,10 +41,23 @@ def test_card_without_triage_asks_for_a_human(firing_group: AlertGroup) -> None:
 
 def test_report_escapes_model_text() -> None:
     report = Report.model_validate({**REPORT, "summary": "<script>x</script>"})
-    text = report_message(Investigation(report, [], True), RUN).as_html()
+    [message] = report_messages(Investigation(report, [], True), RUN)
+    text = message.as_html()
     assert "&lt;script&gt;" in text
     assert "<code>kubectl -n shortener scale deploy api-blue --replicas=2</code>" in text
     assert "<blockquote expandable>" in text
+
+
+async def test_sends_each_cause_separately(firing_group: AlertGroup) -> None:
+    bot = AsyncMock(spec=Bot)
+    incident = Incident(id=uuid4(), status="firing", group=firing_group, chat_thread="42")
+    long_cause = {**CAUSE, "evidence": ["x" * 3000]}
+    report = Report.model_validate({**REPORT, "causes": [long_cause, long_cause, long_cause]})
+    await TelegramChat(bot, 1).report(incident, Investigation(report, [], True), RUN)
+    texts = [call.kwargs["text"] for call in bot.send_message.call_args_list]
+    assert ["Результат расследования" in text for text in texts] == [True, False, False]
+    assert ["Трейс" in text for text in texts] == [False, False, True]
+    assert all("--replicas=2" in text and len(text) <= 4096 for text in texts)
 
 
 def test_investigate_button_round_trips_incident_id() -> None:

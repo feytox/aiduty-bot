@@ -11,13 +11,14 @@ from aiduty.core.investigation import SHELL_TOOL, CauseCategory, Investigator
 
 from .support import NO_WAIT, ScriptedChatModel, rate_limited_once, scripted, tool_call
 
-REPORT = {
+CAUSE = {
     "component": "api-blue",
-    "cause_category": "misconfiguration",
-    "summary": "Deployment api-blue масштабирован до нуля.",
+    "category": "misconfiguration",
+    "description": "Deployment api-blue масштабирован до нуля.",
     "evidence": ["kubectl get deploy: api-blue 0/0"],
     "suggested_command": "kubectl -n shortener scale deploy api-blue --replicas=2",
 }
+REPORT = {"summary": "Редиректы не работают, нужно вернуть реплики API.", "causes": [CAUSE]}
 
 
 def local_shell() -> ShellToolMiddleware:
@@ -44,7 +45,7 @@ async def test_runs_commands_and_returns_report(firing_group: AlertGroup) -> Non
         model, local_shell(), model_calls=5, retry=NO_WAIT
     ).investigate(firing_group, None, "thread")
     assert investigation.completed
-    assert investigation.report.cause_category == CauseCategory.MISCONFIGURATION
+    assert investigation.report.causes[0].category == CauseCategory.MISCONFIGURATION
     outputs = [m.content for m in investigation.messages if isinstance(m, ToolMessage)]
     assert any("api-blue 0/0" in str(output) for output in outputs)
     assert shell_calls(investigation.messages) == ["echo api-blue 0/0"]
@@ -61,7 +62,7 @@ async def test_stops_at_model_call_limit(firing_group: AlertGroup) -> None:
         model, local_shell(), model_calls=1, retry=NO_WAIT
     ).investigate(firing_group, None, "thread")
     assert not investigation.completed
-    assert investigation.report.cause_category == CauseCategory.UNKNOWN
+    assert investigation.report.causes[0].category == CauseCategory.UNKNOWN
     assert shell_calls(investigation.messages) == ["true"]
 
 

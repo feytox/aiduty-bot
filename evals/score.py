@@ -5,21 +5,27 @@ from statistics import mean
 
 from pydantic import BaseModel, Field, computed_field
 
-from aiduty.core.investigation import Report
+from aiduty.core.investigation import Cause, Report
 from aiduty.core.telemetry import Usage
 from aiduty.core.triage import InvestigationMode, Triage, Verdict
 
-from .scenarios import Fault
+from .scenarios import ExpectedCause, Fault
 
 RCA_THRESHOLD = 0.7
 TRIAGE_THRESHOLD = 0.8
 
 
-def rca_correct(report: Report, scenario: Fault) -> bool:
-    component = report.component.strip().lower()
-    return report.cause_category in scenario.categories and any(
-        component == name or component.startswith(f"{name}-") for name in scenario.components
+def matches(cause: Cause, expected: ExpectedCause) -> bool:
+    component = cause.component.strip().lower()
+    return cause.category in expected.categories and any(
+        component == name or component.startswith(f"{name}-") for name in expected.components
     )
+
+
+def rca_correct(report: Report, scenario: Fault) -> bool:
+    all_found = all(any(matches(c, e) for c in report.causes) for e in scenario.causes)
+    none_extra = all(any(matches(c, e) for e in scenario.causes) for c in report.causes)
+    return all_found and none_extra
 
 
 class CommandResult(BaseModel):
