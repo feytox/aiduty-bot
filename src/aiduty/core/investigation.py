@@ -162,9 +162,13 @@ class ReportOnLastCall(AgentMiddleware):
     ) -> ModelResponse:
         if model_calls_in_run(request.messages) < self._model_calls - 1:
             return await handler(request)
-        return await handler(
-            request.override(tools=[], messages=[*request.messages, HumanMessage(REPORT_NOW)])
+        report_request = request.override(
+            tools=[], messages=[*request.messages, HumanMessage(REPORT_NOW)]
         )
+        response = await handler(report_request)
+        if response.structured_response is None:
+            return await handler(report_request)
+        return response
 
 
 class Investigator:

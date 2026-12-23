@@ -2,7 +2,7 @@ from typing import Any
 
 from langchain.agents.middleware import ShellToolMiddleware
 from langchain_core.language_models import LanguageModelInput
-from langchain_core.messages import BaseMessage, ToolMessage
+from langchain_core.messages import AIMessage, BaseMessage, ToolMessage
 from langchain_core.runnables import Runnable
 from pydantic import Field
 
@@ -85,6 +85,16 @@ async def test_last_call_can_only_write_the_report(firing_group: AlertGroup) -> 
     ).investigate(firing_group, None, "thread")
     assert investigation.completed
     assert model.bound_tools == [[SHELL_TOOL, "Report"], ["Report"]]
+
+
+async def test_asks_for_the_report_again_when_the_last_reply_has_none(
+    firing_group: AlertGroup,
+) -> None:
+    model = scripted([AIMessage(content=""), tool_call("Report", "c1", **REPORT)])
+    investigation = await Investigator(
+        model, local_shell(), model_calls=1, retry=NO_WAIT
+    ).investigate(firing_group, None, "thread")
+    assert investigation.completed
 
 
 async def test_retries_a_rate_limited_model_call(firing_group: AlertGroup) -> None:
