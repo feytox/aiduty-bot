@@ -18,6 +18,9 @@ PSQL = [
     "-c",
 ]
 LOADGEN = "loadgen"
+API_REPLICAS = 2
+WRONG_DATABASE_URL = "postgres://postgres:5433/shortener"
+TINY_MEMORY = {"requests": {"memory": "6Mi"}, "limits": {"memory": "6Mi"}}
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -33,9 +36,10 @@ class Scenario:
 class ExpectedCause:
     components: tuple[str, ...]
     categories: tuple[CauseCategory, ...]
+    mention: str = ""
 
     def __str__(self) -> str:
-        return f"{'|'.join(self.components)} / {'|'.join(self.categories)}"
+        return f"{'|'.join(self.components)} / {'|'.join(self.categories)} {self.mention}".rstrip()
 
 
 @dataclass(frozen=True)
@@ -69,15 +73,19 @@ def api_rollout(
     scenario_id: str,
     description: str,
     *causes: ExpectedCause,
+    replicas: int = API_REPLICAS,
     **changes: object,
 ) -> Fault:
     patch = {
         "spec": {
+            "replicas": replicas,
             "strategy": {"rollingUpdate": {"maxUnavailable": "100%"}},
             "template": {"spec": {"containers": [{"name": "api", **changes}]}},
         }
     }
-    settings = {"spec": {"strategy": {"rollingUpdate": {"maxUnavailable": 0}}}}
+    settings = {
+        "spec": {"replicas": API_REPLICAS, "strategy": {"rollingUpdate": {"maxUnavailable": 0}}}
+    }
     return Fault(
         id=scenario_id,
         description=description,
@@ -100,7 +108,7 @@ FAULTS = [
         alert="ProbeFailing",
         verdict=Verdict.NEEDS_HUMAN,
         inject=[[*SHORTENER, "scale", "deploy/api-blue", "--replicas=0"]],
-        revert=[[*SHORTENER, "scale", "deploy/api-blue", "--replicas=2"]],
+        revert=[[*SHORTENER, "scale", "deploy/api-blue", f"--replicas={API_REPLICAS}"]],
         causes=(ExpectedCause(("api",), (CauseCategory.MISCONFIGURATION,)),),
     ),
     Fault(
@@ -163,13 +171,31 @@ FAULTS = [
         "api-db-config",
         "The API cannot connect because the configured database port is wrong.",
         ExpectedCause(("api",), (CauseCategory.MISCONFIGURATION,)),
-        env=[{"name": "DATABASE_URL", "value": "postgres://postgres:5433/shortener"}],
+        env=[{"name": "DATABASE_URL", "value": WRONG_DATABASE_URL}],
     ),
     api_rollout(
         "api-oom",
         "The memory limit is too low for the API process to start.",
         ExpectedCause(("api",), (CauseCategory.RESOURCE_EXHAUSTION,)),
-        resources={"requests": {"memory": "6Mi"}, "limits": {"memory": "6Mi"}},
+        resources=TINY_MEMORY,
+    ),
+    api_rollout(
+        "api-multiple-faults",
+        "The API has a wrong database port, a tiny memory limit and zero replicas at once.",
+        ExpectedCause(("api",), (CauseCategory.MISCONFIGURATION,), mention="5433"),
+        ExpectedCause(
+            ("api",),
+            (CauseCategory.MISCONFIGURATION, CauseCategory.RESOURCE_EXHAUSTION),
+            mention=r"\b6 ?(Mi|МиБ|МБ)",
+        ),
+        ExpectedCause(
+            ("api",),
+            (CauseCategory.MISCONFIGURATION,),
+            mention=r"(?i)replicas\W{0,4}0\b|\b0/0\b|\b0 (реплик|replicas)|\bнул",
+        ),
+        replicas=0,
+        env=[{"name": "DATABASE_URL", "value": WRONG_DATABASE_URL}],
+        resources=TINY_MEMORY,
     ),
     Fault(
         id="blackbox-down",

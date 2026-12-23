@@ -84,13 +84,21 @@ kubectl --context aiduty -n shortener patch deploy/api-blue -p '{"spec":{"strate
 kubectl --context aiduty -n shortener patch deploy/api-blue -p '{"spec":{"strategy":{"rollingUpdate":{"maxUnavailable":"100%"}},"template":{"spec":{"containers":[{"name":"api","resources":{"requests":{"memory":"6Mi"},"limits":{"memory":"6Mi"}}}]}}}}'
 ```
 
-### Откат для всех трёх сценариев
+### Три поломки сразу
 
-`rollout undo` не восстанавливает `maxUnavailable`, поэтому верни его в `0` отдельной командой.
+Неверный порт, лимит памяти 6 MiB и ноль реплик. Поды не создаются, поэтому порт и лимит видны только в конфигурации Deployment.
+
+```sh
+kubectl --context aiduty -n shortener patch deploy/api-blue -p '{"spec":{"replicas":0,"strategy":{"rollingUpdate":{"maxUnavailable":"100%"}},"template":{"spec":{"containers":[{"name":"api","env":[{"name":"DATABASE_URL","value":"postgres://postgres:5433/shortener"}],"resources":{"requests":{"memory":"6Mi"},"limits":{"memory":"6Mi"}}}]}}}}'
+```
+
+### Откат для всех четырёх сценариев
+
+`rollout undo` не восстанавливает `maxUnavailable` и число реплик, поэтому верни их отдельной командой.
 
 ```sh
 kubectl --context aiduty -n shortener rollout undo deploy/api-blue
-kubectl --context aiduty -n shortener patch deploy/api-blue -p '{"spec":{"strategy":{"rollingUpdate":{"maxUnavailable":0}}}}'
+kubectl --context aiduty -n shortener patch deploy/api-blue -p '{"spec":{"replicas":2,"strategy":{"rollingUpdate":{"maxUnavailable":0}}}}'
 kubectl --context aiduty -n shortener rollout status deploy/api-blue --timeout=180s
 ```
 

@@ -9,6 +9,12 @@ from evals.score import Trial, rca_correct, summarize
 from .test_investigation import CAUSE, REPORT
 
 API_SCALED = next(s for s in FAULTS if s.id == "api-scaled-to-zero")
+MULTIPLE = next(s for s in FAULTS if s.id == "api-multiple-faults")
+SCALED = {**CAUSE, "description": "Deployment api-blue: spec.replicas=0", "evidence": []}
+WRONG_PORT = {**CAUSE, "description": "В DATABASE_URL порт 5433 вместо 5432", "evidence": []}
+LOW_MEMORY = {**CAUSE, "description": "Лимит памяти уменьшен до 6Mi", "evidence": []}
+BROKEN_REVISION = {**CAUSE, "description": "Ревизия 2 задала порт 5433 и лимит 6Mi", "evidence": []}
+SYMPTOM = {**CAUSE, "component": "eg", "category": "dependency_failure"}
 
 
 def report_with(*causes: dict) -> Report:
@@ -28,6 +34,20 @@ def report_with(*causes: dict) -> Report:
 def test_rca_needs_component_and_category(component: str, category: str, expected: bool) -> None:
     report = report_with({**CAUSE, "component": component, "category": category})
     assert rca_correct(report, API_SCALED) is expected
+
+
+@pytest.mark.parametrize(
+    ("causes", "expected"),
+    [
+        ([SCALED, WRONG_PORT, LOW_MEMORY], True),
+        ([SCALED, BROKEN_REVISION], True),
+        ([SCALED], False),
+        ([SCALED, WRONG_PORT], False),
+        ([SCALED, WRONG_PORT, LOW_MEMORY, SYMPTOM], False),
+    ],
+)
+def test_rca_needs_every_cause_and_nothing_else(causes: list[dict], expected: bool) -> None:
+    assert rca_correct(report_with(*causes), MULTIPLE) is expected
 
 
 def test_listing_several_categories_for_one_fault_is_wrong() -> None:

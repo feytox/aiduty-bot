@@ -1,3 +1,4 @@
+import re
 from collections import defaultdict
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -17,8 +18,12 @@ TRIAGE_THRESHOLD = 0.8
 
 def matches(cause: Cause, expected: ExpectedCause) -> bool:
     component = cause.component.strip().lower()
-    return cause.category in expected.categories and any(
-        component == name or component.startswith(f"{name}-") for name in expected.components
+    return (
+        cause.category in expected.categories
+        and any(
+            component == name or component.startswith(f"{name}-") for name in expected.components
+        )
+        and re.search(expected.mention, "\n".join([cause.description, *cause.evidence])) is not None
     )
 
 
